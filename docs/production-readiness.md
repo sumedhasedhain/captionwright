@@ -1,0 +1,30 @@
+# Production readiness
+
+Version 0.1.0. An honest assessment, not a sales sheet.
+
+**Suitable for** checking and repairing SRT and WebVTT files, with a person reviewing the result against the video; and for a caption check in CI.
+
+**Not suitable for** unattended publishing. Fixes satisfy the numbers in a guideline. They cannot tell whether captions are accurate or in sync.
+
+## Tested
+
+- Round trips: 3,000 generated files, assembled from awkward fragments, are written back byte for byte (or refused, when they hold no captions) in every test run.
+- Fixes: 1,500 generated documents per run confirm that fixes are idempotent, add no overlap, add no net errors, and never change a word or an in time.
+- Limits: each Netflix and DCMP figure, and each BBC figure, is tested exactly at and just past its value.
+- The interface is driven in Chrome: keyboard, dragging, undo, dialogs, error messages, a 390 px screen, and axe accessibility checks.
+- With 5,000 captions, a text edit reached the next painted frame in 17 ms (median, one Windows 11 desktop, a 60 Hz display, so the display was the limit).
+
+## Not tested
+
+- Firefox and Safari.
+- Screen readers. The roles and names pass axe, but nobody has yet listened to it.
+- Files beyond 10 MB, which are refused, and more than 5,000 captions.
+- Real captions from many different tools. The samples are synthetic.
+- Right-to-left text in the editor. Counting handles it; the ruler assumes left to right.
+
+## Known gaps
+
+- The BBC preset rests on secondary sources. See [rules.md](rules.md).
+- Work is not saved automatically. The browser warns before you close a tab with unsaved changes.
+- Undo keeps the last 500 steps.
+- In WebVTT, a bare `<` in text hides what follows it in browsers. The editor shows it as typed and does not warn.

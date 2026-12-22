@@ -31,7 +31,7 @@ export const add = () => {
   if (!doc) return;
   const out = insertCue(doc, clock.time());
   commit(out.doc, { selected: out.uid });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('#caption-text')?.focus());
+  queueMicrotask(() => document.querySelector<HTMLElement>('#caption-text')?.focus());
 };
 export const remove = () => {
   const { doc, selected } = state;

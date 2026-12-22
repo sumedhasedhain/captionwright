@@ -4,6 +4,8 @@ export interface Profile {
   readonly id: string;
   readonly name: string;
   readonly source: string;
+  /** What a user should know about where these figures come from. */
+  readonly note?: string;
   /** Characters per second, spaces included. */
   readonly maxCps: number | null;
   /** Words per minute. */
@@ -39,6 +41,7 @@ const NETFLIX = {
 
 const DCMP = {
   source: 'https://dcmp.org/learn/captioningkey/601',
+  note: 'The Captioning Key names no line length, so none is checked.',
   maxCps: null,
   maxLineChars: null,
   maxLines: 2,
@@ -57,6 +60,7 @@ export const PROFILES: readonly Profile[] = [
     id: 'bbc',
     name: 'BBC',
     source: 'https://www.bbc.co.uk/accessibility/forproducts/guides/subtitles/',
+    note: 'Taken from published summaries, not from the BBC page itself, which could not be read while this preset was made. Check it before relying on it. The BBC gives online line length as a share of the picture; 37 characters is the broadcast figure.',
     maxCps: null,
     maxWpm: 180,
     maxLineChars: 37,
@@ -66,7 +70,7 @@ export const PROFILES: readonly Profile[] = [
     minGapFrames: 0,
     closeGapsUnder: null,
     fps: 25,
-    advice: ['speed'],
+    advice: ['speed', 'line-length', 'lines'],
   },
   { id: 'dcmp-lower', name: 'DCMP, lower-level learners', ...DCMP, maxWpm: 130 },
   { id: 'dcmp-middle', name: 'DCMP, middle-level learners', ...DCMP, maxWpm: 140 },

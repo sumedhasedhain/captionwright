@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { formatTime, type Cue, type Format } from '../core/parse.ts';
 import { Caption } from './caption.tsx';
 import * as clock from './clock.ts';
@@ -19,7 +19,8 @@ export function Preview({
   const { now, playing } = clock.useClock();
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  // Before the next event: a late attach would stop playback that has just begun.
+  useLayoutEffect(() => {
     setFailed(false);
     clock.attach(ref.current);
     return () => clock.attach(null);

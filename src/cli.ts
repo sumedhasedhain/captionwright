@@ -226,7 +226,7 @@ function main(argv: string[]): number {
   }
   if (command === 'presets') {
     for (const p of PROFILES) {
-      print(`${p.id}: ${p.name}\n  ${p.source}`);
+      print(`${p.id}: ${p.name}\n  ${p.source}${p.note ? `\n  ${p.note}` : ''}`);
       for (const k of Object.keys(LIMITS) as (keyof typeof LIMITS)[])
         print(`  ${k.padEnd(15)} ${p[k] === null ? 'off' : Math.round(p[k] * 1000) / 1000}`);
     }

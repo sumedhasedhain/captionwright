@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { correctDrift, EditError, shift } from '../core/edit.ts';
 import { formatTime, parseClock, type Cue, type Doc } from '../core/parse.ts';
 import { LIMITS, PROFILES, withLimit, type LimitKey, type Profile } from '../core/profiles.ts';
@@ -16,7 +16,7 @@ function Dialog({
   children: ComponentChildren;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     ref.current?.showModal();
   }, []);
   return (
@@ -240,6 +240,7 @@ export function LimitsDialog({ profile, onClose }: { profile: Profile; onClose()
           </a>
           ). Leave a field empty to switch that check off.
         </p>
+        {base.note && <p class="dim">{base.note}</p>}
         <div class="limits">
           {keys.map((k) => (
             <label class="field" key={k}>

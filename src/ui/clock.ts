@@ -1,5 +1,5 @@
 /** Playback time. Runs from the local video when there is one, and from a timer when there is not. */
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
 let video: HTMLVideoElement | null = null;
 let now = 0;
@@ -63,7 +63,7 @@ export const toggle = () => (playing ? pause() : play());
 
 export function useClock(): { now: number; playing: boolean } {
   const [value, setValue] = useState({ now, playing });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const l = () => setValue({ now, playing });
     listeners.add(l);
     l();

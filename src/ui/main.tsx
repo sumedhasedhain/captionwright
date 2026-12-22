@@ -38,6 +38,7 @@ function select(uid: number) {
   if (cue) clock.seek(cue.start);
 }
 
+// Called in a microtask after a state change, focus lands after the re-render but before the next key.
 const focus = (id: string) => document.getElementById(id)?.focus();
 
 function playCue() {
@@ -65,7 +66,7 @@ function App() {
       const { text, notice } = decode(new Uint8Array(await file.arrayBuffer()));
       load(parse(text, file.name), file.name, notice);
       clock.seek(selectedCue()?.start ?? 0);
-      requestAnimationFrame(() => focus('cues'));
+      queueMicrotask(() => focus('cues'));
     } catch (e) {
       if (!(e instanceof CaptionFileError)) throw e;
       say(`${file.name}: ${e.message}`, true);
@@ -90,7 +91,7 @@ function App() {
     );
     setVideo('./sample-lecture.webm');
     clock.seek(selectedCue()?.start ?? 0);
-    requestAnimationFrame(() => focus('cues'));
+    queueMicrotask(() => focus('cues'));
   };
 
   useEffect(() => {
@@ -281,7 +282,7 @@ function Workspace({
               : mod && key === 'f'
                 ? () => {
                     setFinding(true);
-                    requestAnimationFrame(() => focus('find'));
+                    queueMicrotask(() => focus('find'));
                   }
                 : e.key === 'F8'
                   ? () => nextProblem(e.shiftKey ? -1 : 1)
@@ -292,7 +293,7 @@ function Workspace({
                           const next = cues[index + 1];
                           if (next) {
                             select(next.uid);
-                            requestAnimationFrame(() => focus('caption-text'));
+                            queueMicrotask(() => focus('caption-text'));
                           }
                         }
                       : e.key === 'Escape' && document.activeElement?.closest('.editor')
@@ -408,7 +409,7 @@ function Workspace({
               aria-expanded={finding}
               onClick={() => {
                 setFinding(!finding);
-                if (!finding) requestAnimationFrame(() => focus('find'));
+                if (!finding) queueMicrotask(() => focus('find'));
               }}
               title="Ctrl+F"
             >

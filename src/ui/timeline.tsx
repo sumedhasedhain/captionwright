@@ -39,7 +39,7 @@ export function Timeline(p: Props) {
   const clampLeft = (s: number) => Math.max(0, Math.min(s, Math.max(0, total - span)));
   const cue = cues.find((c) => c.uid === selected);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     clock.setLength(last);
   }, [last]);
   useEffect(() => {

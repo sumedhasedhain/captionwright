@@ -12,16 +12,21 @@ The web app and the command line share the core, so they cannot disagree. The bu
 
 `parse` turns a file into an ordered list of blocks: cues, and raw blocks for everything else (header, notes, styles, regions, unreadable timings, stray text). A cue keeps its original label, timing line, text and trailing line breaks. `serialize` reuses every line that was not edited, so an untouched file is written back byte for byte, mixed line endings and odd spacing included. Only an edited time rewrites a timing line; only edited text rewrites text.
 
-SRT is split at timing lines rather than blank lines, because blank lines inside captions and missing ones between captions are common. WebVTT is split the way the specification says browsers do it.
+SRT is split at timing lines rather than blank lines, because blank lines inside captions and missing ones between captions are common. WebVTT is split the way the specification says browsers do it, except that a timing line with a mistyped arrow also starts a cue. A line that holds times but cannot be read (`looksTimed`) always ends the caption above it.
 
-`safePayload` is the only way edited text enters a document. It removes blank lines and arrows, which would otherwise end the cue or start another.
+A double-spaced file (CR CR LF, or an empty line after every line) is read with each pair as one line break and written back unchanged. Fixing or editing it writes ordinary line breaks.
+
+`serialize` makes sure of a blank line between any two blocks that were not neighbours in the opened file, whatever kind they are.
+
+`safePayload` is the only way edited text enters a document. It removes blank lines, arrows and anything else that would read as a timing line, which would otherwise end the cue or start another.
 
 ## Checking and fixing
 
-`check(doc, profile)` returns issues. `applyFixes(doc, profile, cue?)` returns a new document and the list of changes. Three decisions make the fixes safe to press without reading:
+`check(doc, profile)` returns issues. `applyFixes(doc, profile, cue?)` returns a new document and the list of changes. Four decisions make the fixes safe to press without reading:
 
 - Only out times move. In times are what is synchronised to speech, and since they stay put, each cue can be fixed on its own in one pass.
 - The new out time never passes the next cue's start less the minimum gap, so no fix can create an overlap.
+- A fix that would push a caption over the reading speed is not made.
 - Text changes are line breaks only, chosen by a small dynamic program over break quality and balance.
 
 An issue is marked fixable only if applying the fix to that cue actually improves it, so after one run nothing fixable remains.

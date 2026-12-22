@@ -30,7 +30,7 @@ test('one click fixes everything safe, shows before and after, reverts one, undo
 
   const second = page.locator('.changes li').nth(1);
   await expect(second.locator('.before')).toContainText('00:00:05,100');
-  await expect(second.locator('.after')).toContainText('00:00:04,916');
+  await expect(second.locator('.after')).toContainText('00:00:05,000');
   await page.getByRole('button', { name: 'Revert caption 2', exact: true }).click();
   await expect(second).toContainText('reverted');
   await expect(page.locator('.verdict')).toContainText('15 errors');
@@ -141,6 +141,62 @@ test('time fields accept typed times and refuse nonsense', async ({ page }) => {
   await expect(field(page, 'Out')).toHaveValue('00:00:03,500');
   await field(page, 'Out').press('ArrowUp');
   await expect(field(page, 'Out')).toHaveValue('00:00:03,542');
+});
+
+test('a time still being typed is saved, and an unreadable one stops the save', async ({
+  page,
+}) => {
+  await openSample(page);
+  const out = field(page, 'Out');
+  await out.fill('2.5');
+  const [download] = await Promise.all([page.waitForEvent('download'), out.press('Control+s')]);
+  expect(await readFile((await download.path())!, 'utf8')).toContain('--> 00:00:02,500');
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await out.fill('2.x');
+  await out.press('Control+s');
+  await expect(page.getByText('Not saved: finish the time you are typing first.')).toBeVisible();
+  expect(downloads).toBe(0);
+});
+
+test('Ctrl+Z while typing a search or a time undoes the typing, not a caption', async ({
+  page,
+}) => {
+  await openSample(page);
+  await text(page).fill('Edited');
+  await page.keyboard.press('Control+f');
+  const find = field(page, 'Find');
+  await find.pressSequentially('moon');
+  await find.press('Control+z');
+  await expect(find).not.toHaveValue('moon');
+  await expect(rows(page).first()).toContainText('Edited');
+  const out = field(page, 'Out');
+  await out.fill('9');
+  await out.press('Control+z');
+  await expect(out).toHaveValue('00:00:02,900');
+  await expect(rows(page).first()).toContainText('Edited');
+  await out.press('Control+z');
+  await expect(rows(page).first()).not.toContainText('Edited');
+});
+
+test('right-to-left captions read right to left everywhere', async ({ page }) => {
+  await openText(page, 'x.srt', '1\n00:00:00,000 --> 00:00:03,000\nمرحبا بالعالم.\n');
+  for (const box of [rows(page).locator('.slab'), page.locator('.overlay .slab'), text(page)])
+    await expect(box).toHaveCSS('direction', 'rtl');
+});
+
+test('one enormous caption does not freeze the page', async ({ page }) => {
+  const sung = '♪ '.repeat(400_000);
+  await openText(
+    page,
+    'x.srt',
+    `1\n00:00:00,000 --> 00:00:03,000\n${sung}\n\n2\n00:00:04,000 --> 00:00:06,000\nNext\n`,
+  );
+  await expect(rows(page)).toHaveCount(2, { timeout: 10_000 });
+  await rows(page).nth(1).click();
+  await expect(text(page)).toHaveValue('Next', { timeout: 5_000 });
 });
 
 test('find and replace', async ({ page }) => {
@@ -339,7 +395,8 @@ test('5,000 captions stay responsive', async ({ page }) => {
     return times.sort((a, b) => a - b)[10]!;
   });
   console.log(`median edit-to-paint with 5,000 captions: ${cost.toFixed(1)} ms`);
-  expect(cost).toBeLessThan(100);
+  // Shared CI machines are several times slower; there this only guards against a collapse.
+  expect(cost).toBeLessThan(process.env.CI ? 500 : 100);
 });
 
 test.describe('accessibility', () => {
@@ -373,7 +430,7 @@ test.describe('accessibility', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await rows(page).nth(1).click();
     await page.getByRole('button', { name: 'Fix this caption' }).click();
-    await expect(field(page, 'Out')).toHaveValue('00:00:04,916');
+    await expect(field(page, 'Out')).toHaveValue('00:00:05,000');
     await scan(page);
   });
 });

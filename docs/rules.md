@@ -27,7 +27,7 @@ Line breaks prefer the end of a sentence, then other punctuation, then before a 
 
 The pages read name no line length and no minimum gap, so neither is checked. Rewrapping to two lines then uses 42 characters, a figure of this project. The Key exempts verbatim quotations, song lyrics and music notation from some limits; the program cannot recognise those.
 
-## BBC (`bbc`)
+## BBC, unconfirmed (`bbc`)
 
 | Limit               | Value                                                       | Source                                                                       |
 | ------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -49,8 +49,13 @@ The pages read name no line length and no minimum gap, so neither is checked. Re
 - _Long stretch without captions_: 10 seconds.
 - _No speakers, no sounds_: in files of 20 captions or more, no text looks like `NAME:`, `<v Name>`, a leading dash or `>>`; or nothing is in brackets or between notes.
 - Where a guideline has no minimum time, an overlap is never trimmed to less than half a second.
+- A caption is not trimmed for a gap or an overlap if that would make it too fast to read; the problem is left to a person. A caption that was already too fast gives up its overlap and nothing more, and the change list says how fast it became.
+- _Times start again_: a caption goes back over at least half of the captions above it (three or more) and at least three captions continue from there. The parts are then checked separately and never sorted into each other. A file with more than 50 backward jumps is sorted as a whole.
+- _Rolling captions_: at least five captions, and a third of the file, begin with the last line of the caption before.
+- A line holding two times, or a time beside an arrow, is a broken timing line and never caption text. If you type such a line into a caption, its separators are removed so that the file stays readable.
+- A caption whose lines begin with a dash, `>>`, `<v Name>` or `NAME:` keeps its line breaks, because each may be a different speaker.
 - Overlapping WebVTT captions with different positions (or SRT captions with different `{\an}` tags) are taken as deliberate.
 
 ## File formats
 
-WebVTT parsing follows the [W3C specification](https://www.w3.org/TR/webvtt1/#file-parsing): block collection, `NOTE`, `STYLE`, `REGION`, identifiers, settings and timestamps. SRT has no specification; the four-part structure is as [Matroska describes it](https://www.matroska.org/technical/subtitles.html), and the reader is tolerant.
+WebVTT parsing follows the [W3C specification](https://www.w3.org/TR/webvtt1/#file-parsing): block collection, `NOTE`, `STYLE`, `REGION`, identifiers, settings and timestamps. SRT has no specification; the four-part structure is as [Matroska describes it](https://www.matroska.org/technical/subtitles.html), and the reader is tolerant. In both formats a timing line with a near-miss arrow (`->`, `-- >`, `→`) or spaces inside the times is read and can be repaired. In WebVTT a line holding only spaces is allowed inside a caption; in SRT it is treated as a blank line.

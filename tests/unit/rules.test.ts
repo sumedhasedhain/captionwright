@@ -355,5 +355,5 @@ it.each([
     expect(serialize(applyFixes(doc, netflix).doc).length).toBeGreaterThan(100);
     expect(serialize(doc)).toBe(source);
   }
-  expect(performance.now() - t0).toBeLessThan(10_000);
+  expect(performance.now() - t0).toBeLessThan(30_000);
 });

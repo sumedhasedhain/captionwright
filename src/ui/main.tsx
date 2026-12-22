@@ -270,6 +270,8 @@ function Workspace({
       if (document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
+      // The search boxes keep the browser's own undo.
+      if (mod && (key === 'z' || key === 'y') && (e.target as Element).closest('.find')) return;
       const run =
         mod && key === 'z'
           ? e.shiftKey

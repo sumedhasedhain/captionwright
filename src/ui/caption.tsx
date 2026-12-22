@@ -4,6 +4,10 @@ import { tokenize } from '../core/text.ts';
 
 const STYLED: Record<string, 'i' | 'b' | 'u'> = { i: 'i', b: 'b', u: 'u' };
 
+/** More than fits on any screen. Laying out megabytes of text would freeze the page. */
+const CLIP = 1000;
+export const clip = (text: string) => (text.length > CLIP ? text.slice(0, CLIP) + '…' : text);
+
 /** Caption text as viewers see it. Untrusted input only ever becomes text nodes and i, b, u elements. */
 export function Caption({ text, format }: { text: string; format: Format }) {
   const root: ComponentChildren[] = [];
@@ -13,7 +17,7 @@ export function Caption({ text, format }: { text: string; format: Format }) {
     const Tag = STYLED[done.tag]!;
     stack.at(-1)!.children.push((<Tag>{done.children}</Tag>) as VNode);
   };
-  for (const t of tokenize(text, format)) {
+  for (const t of tokenize(clip(text), format)) {
     if (t.kind === 'text') {
       stack.at(-1)!.children.push(t.visible);
       continue;

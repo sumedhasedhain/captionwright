@@ -13,7 +13,7 @@ examples/lecture-auto.srt: 23 captions, 26 errors, 21 warnings, 3 hints (Netflix
   warning #5 00:00:08,700     Gap that should be closed: A 200 ms gap flickers; close it to 2 frames or leave 0.50 s. [fixable]
   error   #5 00:00:08,700     Line too long: Longest line has 81 characters; the limit is 42. [fixable]
   error   #6 00:00:13,100     Reading speed: 38.1 characters per second; the limit is 20.
-  warning #6 00:00:13,100     Gap too small: 0 ms before the next caption; leave 2 frames (84 ms). [fixable]
+  warning #6 00:00:13,100     Gap too small: 0 ms before the next caption; leave 2 frames (84 ms).
   error   #6 00:00:13,100     Line too long: Longest line has 80 characters; the limit is 42. [fixable]
   warning #7 00:00:15,200     Gap that should be closed: A 200 ms gap flickers; close it to 2 frames or leave 0.50 s. [fixable]
   error   #8 00:00:19,000     Overlap: Runs 0.20 s into the next caption. [fixable]
@@ -31,7 +31,7 @@ examples/lecture-auto.srt: 23 captions, 26 errors, 21 warnings, 3 hints (Netflix
   error   #14 00:00:42,700    Reading speed: 25.7 characters per second; the limit is 20. [fixable]
   warning #14 00:00:42,700    Gap that should be closed: A 100 ms gap flickers; close it to 2 frames or leave 0.50 s. [fixable]
   error   #15 00:00:45,100    Reading speed: 20.6 characters per second; the limit is 20.
-  warning #15 00:00:45,100    Gap too small: 0 ms before the next caption; leave 2 frames (84 ms). [fixable]
+  warning #15 00:00:45,100    Gap too small: 0 ms before the next caption; leave 2 frames (84 ms).
   error   #15 00:00:45,100    Line too long: Longest line has 68 characters; the limit is 42. [fixable]
   error   #16 00:00:48,400    Reading speed: 23.1 characters per second; the limit is 20. [fixable]
   warning #16 00:00:48,400    Gap that should be closed: A 300 ms gap flickers; close it to 2 frames or leave 0.50 s. [fixable]
@@ -58,7 +58,8 @@ $ node dist-cli/cli.js fix examples/lecture-auto.srt
   + 00:00:00,400 --> 00:00:02,816  Okay so today we are going to talk about
 #2  Overlap, Line too long
   - 00:00:02,900 --> 00:00:05,100  tides and why the sea goes up and down twice a day
-  + 00:00:02,900 --> 00:00:04,916  tides and why the sea goes up / and down twice a day
+  + 00:00:02,900 --> 00:00:05,000  tides and why the sea goes up / and down twice a day
+    Now 23.3 characters per second, was 22.7; the limit is 20.
 #3  Reading speed, Gap that should be closed, Line too long
   - 00:00:05,000 --> 00:00:07,600  most people say it's the moon and / that's right, but it is only half the story
   + 00:00:05,000 --> 00:00:07,916  most people say it's the moon and that's / right, but it is only half the story
@@ -68,9 +69,9 @@ $ node dist-cli/cli.js fix examples/lecture-auto.srt
 #5  Gap that should be closed, Line too long
   - 00:00:08,700 --> 00:00:12,900  The moon pulls on the whole Earth, but it pulls harder on the side that faces it.
   + 00:00:08,700 --> 00:00:13,016  The moon pulls on the whole Earth, but / it pulls harder on the side that faces it.
-#6  Gap too small, Line too long
+#6  Line too long
   - 00:00:13,100 --> 00:00:15,200  So the water nearest the moon is pulled a little more than the ground beneath it
-  + 00:00:13,100 --> 00:00:15,116  So the water nearest the moon is pulled / a little more than the ground beneath it
+  + 00:00:13,100 --> 00:00:15,200  So the water nearest the moon is pulled / a little more than the ground beneath it
 #7  Gap that should be closed
   - 00:00:15,200 --> 00:00:18,800  and it piles up into a bulge.
   + 00:00:15,200 --> 00:00:18,916  and it piles up into a bulge.
@@ -95,9 +96,9 @@ $ node dist-cli/cli.js fix examples/lecture-auto.srt
 #14  Reading speed, Gap that should be closed
   - 00:00:42,700 --> 00:00:45,000  When the sun and the moon line up, / their pulls add together.
   + 00:00:42,700 --> 00:00:45,016  When the sun and the moon line up, / their pulls add together.
-#15  Gap too small, Line too long
+#15  Line too long
   - 00:00:45,100 --> 00:00:48,400  We call that a spring tide, and it has nothing to do with the season
-  + 00:00:45,100 --> 00:00:48,316  We call that a spring tide, / and it has nothing to do with the season
+  + 00:00:45,100 --> 00:00:48,400  We call that a spring tide, / and it has nothing to do with the season
 #16  Reading speed, Gap that should be closed
   - 00:00:48,400 --> 00:00:50,000  it's from an old word for leaping up.
   + 00:00:48,400 --> 00:00:50,216  it's from an old word for leaping up.
@@ -123,7 +124,7 @@ $ node dist-cli/cli.js fix examples/lecture-auto.srt
   - 00:01:16,300 --> 00:01:19,400  Next week we'll look at why some bays get tides of fifteen metres and others get almost none.
   + 00:01:16,300 --> 00:01:20,950  Next week we'll look at why some bays get tides of fifteen metres and others get almost none.
 Before: 26 errors, 21 warnings, 3 hints
-After:  13 errors, 1 warning, 3 hints
+After:  13 errors, 4 warnings, 3 hints
 Nothing written. Add -o <file> or --in-place to save.
 [exit code 1]
 
@@ -155,7 +156,7 @@ netflix-children: Netflix English, children
   minGapFrames    2
   closeGapsUnder  500
   fps             24
-bbc: BBC
+bbc: BBC (unconfirmed)
   https://www.bbc.co.uk/accessibility/forproducts/guides/subtitles/
   Taken from published summaries, not from the BBC page itself, which could not be read while this preset was made. Check it before relying on it. The BBC gives online line length as a share of the picture; 37 characters is the broadcast figure.
   maxCps          off

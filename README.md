@@ -45,35 +45,37 @@ It works on a phone too: [screenshot](docs/screenshots/phone.png).
 
 ```sh
 node dist-cli/cli.js check talk.srt                     # report problems
-node dist-cli/cli.js check *.vtt --preset dcmp-upper --fail-on warning
+node dist-cli/cli.js check "*.vtt" --preset dcmp-upper --fail-on warning
 node dist-cli/cli.js fix talk.srt                       # show before and after, write nothing
 node dist-cli/cli.js fix talk.srt -o talk.fixed.srt
 node dist-cli/cli.js fix talk.srt --in-place --set maxCps=17
 ```
 
-`npm link` makes it available as `captionwright`. Exit codes: 0 when nothing reaches the `--fail-on` level (default `error`), 1 when something does, 2 for wrong usage or an unreadable file. `--json` gives machine-readable output. Real output is in [docs/evidence/cli.txt](docs/evidence/cli.txt).
+Patterns such as `*.vtt` also work where the shell does not expand them, as in PowerShell. `npm link` makes it available as `captionwright`. Exit codes: 0 when nothing reaches the `--fail-on` level (default `error`), 1 when something does, 2 for wrong usage or an unreadable file. `--json` gives machine-readable output. Real output is in [docs/evidence/cli.txt](docs/evidence/cli.txt).
 
 ## What it checks
 
-| Check                                                                                                                  | Safe automatic fix                                          |
-| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Reading speed (characters per second or words per minute)                                                              | Keeps the caption up longer, if there is free time after it |
-| Too short on screen                                                                                                    | Same                                                        |
-| Too long on screen                                                                                                     | None; trim or split it yourself                             |
-| Overlap, gap too small, gap that should be closed                                                                      | Moves the out time                                          |
-| Line too long, too many lines, a word alone on a line                                                                  | Chooses new line breaks, if the text fits                   |
-| Blank line inside a caption, badly written timestamps, captions out of order, wrong numbering, missing `WEBVTT` header | Rewrites them                                               |
-| Unreadable timing line, text outside any caption                                                                       | None; kept in the file and reported                         |
-| No speakers, no sounds, long stretches without captions                                                                | None; these are hints based on heuristics                   |
+| Check                                                                                                                                                        | Safe automatic fix                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Reading speed (characters per second or words per minute)                                                                                                    | Keeps the caption up longer, if there is free time after it                  |
+| Too short on screen                                                                                                                                          | Same                                                                         |
+| Too long on screen                                                                                                                                           | None; trim or split it yourself                                              |
+| Overlap, gap too small, gap that should be closed                                                                                                            | Moves the out time, unless the text would then be too fast to read           |
+| Line too long, too many lines, a word alone on a line                                                                                                        | Chooses new line breaks, if the text fits and no speakers would share a line |
+| Blank line inside an SRT caption, badly written times or arrows (`->`), doubled line breaks, captions out of order, wrong numbering, missing `WEBVTT` header | Rewrites them                                                                |
+| Unreadable timing line, text outside any caption                                                                                                             | None; kept in the file and reported                                          |
+| Times that start again part way, as in joined files                                                                                                          | None; sort order is kept and the place is reported                           |
+| No speakers, no sounds, long stretches without captions                                                                                                      | None; these are hints based on heuristics                                    |
 
-Fixes never change a word, never move an in time and never create an overlap, and running them twice changes nothing more. Property tests hold them to that.
+Fixes never change a word, never move an in time, never create an overlap and never cause a new error. Saving the result, opening it and fixing it again changes nothing. Property tests hold them to that, on generated files with notes, styles, unreadable blocks and odd line endings.
 
-Presets: Netflix English (adult and children), DCMP Captioning Key (three levels) and BBC. [docs/rules.md](docs/rules.md) has every figure and its source. The BBC figures come from published summaries, because the BBC page could not be read while the preset was made.
+Presets: Netflix English (adult and children), DCMP Captioning Key (three levels) and BBC (unconfirmed). [docs/rules.md](docs/rules.md) has every figure and its source. The BBC figures come from published summaries, because the BBC page could not be read while the preset was made.
 
 ## Limits
 
 - Fixes know nothing about the sound. A caption kept up longer may outlast the speech, and the time where a caption is split is an estimate from text length. Check against the video.
-- Line-break choices use a short list of English words. Other languages are wrapped by length and punctuation only, and text without spaces, such as Japanese, is not rewrapped.
+- Line-break choices use a short list of English words. Other languages are wrapped by length and punctuation only. Captions with a line break inside text written without spaces, such as Japanese or Thai, or after a hyphen, are not rewrapped.
+- Rolling captions, as in automatic captions downloaded from YouTube, repeat each line in the next caption. They are pointed out, not cleaned up, so expect many reading-speed errors.
 - Length is counted in characters, not measured in pixels.
 - Playback supports the formats your browser supports. There is no waveform.
 - Files that are not UTF-8 are read as Windows-1252 or UTF-16 and saved as UTF-8, with a notice.

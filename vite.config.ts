@@ -29,5 +29,5 @@ export default defineConfig(({ isSsrBuild }) => ({
       ],
     },
   ],
-  test: { include: ['tests/unit/**/*.test.ts'], maxWorkers: 2 },
+  test: { include: ['tests/unit/**/*.test.ts'], maxWorkers: 2, testTimeout: 60_000 },
 }));

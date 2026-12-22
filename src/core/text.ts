@@ -51,8 +51,14 @@ const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
 /** Length as a reader sees it: grapheme clusters, without zero-width characters. */
 export function graphemes(s: string): number {
-  // Printable ASCII and Latin-1 have one code unit per grapheme.
-  if (/^[\x20-\x7E\u00A0-\u00FF]*$/.test(s)) return s.length;
+  // Latin, Greek and Cyrillic letters, punctuation, arrows and symbols such as ♪ stand alone unless a
+  // combining character follows, and none of those are in this set.
+  if (
+    /^[\x20-\x7E\u00A0-\u00AC\u00AE-\u02FF\u0370-\u0482\u2010-\u2027\u2030-\u205E\u2190-\u2BFF]*$/.test(
+      s,
+    )
+  )
+    return s.length;
   let n = 0;
   for (const _ of segmenter.segment(s.replace(INVISIBLE, ''))) n++;
   return n;

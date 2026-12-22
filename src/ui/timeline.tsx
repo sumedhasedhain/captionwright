@@ -4,6 +4,7 @@ import { formatTime, type Cue, type Doc } from '../core/parse.ts';
 import type { Profile } from '../core/profiles.ts';
 import type { Issue } from '../core/rules.ts';
 import { visibleText } from '../core/text.ts';
+import { clip } from './caption.tsx';
 import * as clock from './clock.ts';
 import { commit, state } from './store.ts';
 import { load01 } from './speed.tsx';
@@ -183,7 +184,7 @@ export function Timeline(p: Props) {
           const issues = p.byCue.get(c.uid);
           const bad = issues?.some((i) => i.severity === 'error');
           const on = c.uid === selected;
-          const text = visibleText(c.text, doc.format).replace(/\n/g, ' ');
+          const text = visibleText(clip(c.text), doc.format).replace(/\n/g, ' ');
           return (
             <div
               key={c.uid}
@@ -194,7 +195,9 @@ export function Timeline(p: Props) {
               }}
               onPointerDown={(e) => drag(e, c, 'move')}
             >
-              <span class="block-text">{text}</span>
+              <span class="block-text" dir="auto">
+                {text}
+              </span>
               {(['start', 'end'] as const).map((part) => (
                 <span
                   key={part}

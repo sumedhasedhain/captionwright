@@ -19,7 +19,11 @@ export const split = () => {
   attempt(() => {
     const out = splitCue(doc, selected, profile, inside ? caret : undefined);
     commit(out.doc);
-    say('Split in two. The cut time is estimated from text length, so check it against the audio.');
+    say(
+      out.exact
+        ? 'Split in two at the word timestamp in the file.'
+        : 'Split in two. The cut time is estimated from text length, so check it against the audio.',
+    );
   });
 };
 export const merge = () => {
@@ -59,6 +63,8 @@ function advice(
       return { text: 'The next caption starts too soon. Merge the two, or move the next one.' };
     case 'end-before-start':
       return { text: 'There is no room for it here. Type the times it should have.' };
+    case 'gap':
+      return { text: 'Trimming it would leave too little time to read it.' };
     case 'overlap':
       return {
         text: 'Trimming would leave this one too short to read. Merge them, or adjust both by hand.',
@@ -219,27 +225,29 @@ function TextBox({
   const value = safePayload(draft, format) === cue.text ? draft : cue.text;
   const lines = value.split('\n');
   const { lengths } = cueMetrics(cue, format);
+  const huge = value.length > 10_000;
   const widest = lines.reduce((n, l) => Math.max(n, l.length), limit ?? 0) + 2;
   return (
     <div class="text">
       <label for="caption-text">Text</label>
       <div class="text-scroll">
-        <div class="text-inner" style={{ minWidth: `calc(${widest}ch + 1.5rem)` }}>
+        <div class="text-inner" style={{ minWidth: `calc(${Math.min(widest, 2000)}ch + 1.5rem)` }}>
           {limit !== null && (
             <span class="ruler" aria-hidden="true" style={{ left: `calc(${limit}ch + 0.75rem)` }}>
               <small>{limit}</small>
             </span>
           )}
           <div class="under" aria-hidden="true">
-            {lines.map((l, i) => (
-              <div key={i}>
+            {(huge ? [] : lines).map((l, i) => (
+              <div key={i} dir="auto">
                 <Marked line={l} format={format} limit={limit} />
               </div>
             ))}
           </div>
           <textarea
             id="caption-text"
-            rows={Math.max(3, lines.length)}
+            dir="auto"
+            rows={huge ? 50 : Math.max(3, lines.length)}
             spellcheck
             wrap="off"
             aria-describedby="line-lengths"
@@ -252,7 +260,7 @@ function TextBox({
         </div>
       </div>
       <p id="line-lengths" class="lengths">
-        {lengths.map((n, i) => (
+        {lengths.slice(0, 50).map((n, i) => (
           <span key={i} class={limit !== null && n > limit ? 'over' : ''}>
             line {i + 1}: {n}
             {limit !== null && n > limit ? ` (${n - limit} over)` : ''}
@@ -328,6 +336,7 @@ export function TimeField({
         inputMode="decimal"
         autocomplete="off"
         value={draft ?? show(value)}
+        aria-label={label}
         aria-invalid={bad}
         title={`Arrow keys move by one frame (${step} ms), with Shift by ten`}
         onInput={(e) => setDraft(e.currentTarget.value)}
@@ -336,7 +345,22 @@ export function TimeField({
           setDraft(null);
         }}
         onKeyDown={(e) => {
+          const key = e.key.toLowerCase();
+          const mod = e.ctrlKey || e.metaKey;
           if (e.key === 'Enter') done();
+          // The page saves on Ctrl+S after this handler, so the typed time must be in place by then.
+          if (mod && key === 's') {
+            if (bad) {
+              e.preventDefault();
+              e.stopPropagation();
+              say('Not saved: finish the time you are typing first.', true);
+            } else done();
+          }
+          if (mod && key === 'z' && draft !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft(null);
+          }
           if (e.key === 'Escape' && draft !== null) {
             e.stopPropagation();
             setDraft(null);

@@ -46,6 +46,7 @@ export function Changes({
                 <span>{c.rules.map((r) => RULES[r]).join(', ')}</span>
                 {at && <Status c={c} cue={at.cue} doc={doc} no={at.no} />}
               </div>
+              {c.faster && <p class="note">{c.faster}</p>}
               {same(c.before, c.after) ? (
                 <p class="note">Timestamp rewritten in the standard form.</p>
               ) : (
@@ -93,7 +94,7 @@ function Side({ label, cue, other, doc }: { label: string; cue: Cue; other: Cue;
         >
           {formatTime(cue.start, doc.format)} → {formatTime(cue.end, doc.format)}
         </span>
-        <span class={`slab ${cue.text === other.text ? 'same' : ''}`}>
+        <span class={`slab ${cue.text === other.text ? 'same' : ''}`} dir="auto">
           <Caption text={cue.text} format={doc.format} />
         </span>
       </span>

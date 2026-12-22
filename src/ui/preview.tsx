@@ -50,7 +50,7 @@ export function Preview({
         )}
         <div class="overlay">
           {active.map((c) => (
-            <p key={c.uid} class="slab">
+            <p key={c.uid} class="slab" dir="auto">
               <Caption text={c.text} format={format} />
             </p>
           ))}

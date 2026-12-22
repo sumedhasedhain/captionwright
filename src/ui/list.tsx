@@ -154,7 +154,7 @@ function Row({ cue, index, top, position, total, ...p }: RowProps) {
         <span class="dim">{((cue.end - cue.start) / 1000).toFixed(2)} s</span>
       </span>
       <span class={`cue-text ${dense ? 'dense' : ''}`}>
-        <span class="slab">
+        <span class="slab" dir="auto">
           {cue.text.trim() ? <Caption text={cue.text} format={p.format} /> : <i>empty</i>}
         </span>
       </span>

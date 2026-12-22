@@ -1,5 +1,5 @@
 /** Caption payloads: markup tokens, visible text, measuring, and choosing line breaks. */
-import type { Format } from './parse.ts';
+import { looksTimed, type Format } from './parse.ts';
 
 export interface Token {
   kind: 'text' | 'tag';
@@ -153,15 +153,26 @@ function words(text: string, format: Format): Word[] {
 const DIALOGUE = /^\s*(?:[-–—]|>>)\s*\S/;
 const WHOLE_LINE_LABEL = /^\s*(?:\[[^\]]*\]|\([^)]*\)|[♪♫].*[♪♫])\s*$/;
 
+const NAMED = /^\s*[[(]?\p{Lu}[\p{L}\d .'’-]{0,24}[\])]?:(?=\s|$)/u;
+// Writing without spaces between words, and its punctuation.
+const UNSPACED = String.raw`[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}\u3000-\u303F\uFF00-\uFFEF]`;
+const NO_SPACE_AFTER = new RegExp(String.raw`(?:${UNSPACED}|\S[-\u00AD\u2010-\u2015/])$`, 'u');
+const NO_SPACE_BEFORE = new RegExp(`^${UNSPACED}`, 'u');
+
 /**
- * Line breaks that carry meaning: a dash or >> marks a change of speaker, and a bracketed line is a
- * sound description. Such captions are never rewrapped automatically.
+ * Line breaks that carry meaning: a dash, >>, a voice tag or a name marks a change of speaker, a
+ * bracketed line is a sound description, and a break after a hyphen or in text written without spaces
+ * does not stand for a space. Such captions are never rewrapped automatically.
  */
 export function hasFixedLines(text: string, format: Format): boolean {
   const lines = visibleText(text, format).split('\n');
-  return (
-    lines.length > 1 &&
-    (lines.slice(1).some((l) => DIALOGUE.test(l)) || lines.some((l) => WHOLE_LINE_LABEL.test(l)))
+  if (lines.length < 2) return false;
+  if (format === 'vtt' && /<v[ .\t]/.test(text.slice(text.indexOf('\n')))) return true;
+  return lines.some(
+    (l, i) =>
+      WHOLE_LINE_LABEL.test(l) ||
+      (i > 0 && (DIALOGUE.test(l) || NAMED.test(l) || NO_SPACE_BEFORE.test(l.trimStart()))) ||
+      (i < lines.length - 1 && NO_SPACE_AFTER.test(l.trimEnd())),
   );
 }
 
@@ -189,7 +200,10 @@ export function rewrap(
       .map((w) => w.raw)
       .join(' ');
   const total = width(0, ws.length);
-  if (total <= maxChars) return line(0, ws.length);
+  if (total <= maxChars) {
+    const whole = line(0, ws.length);
+    return looksTimed(whole, format) ? null : whole;
+  }
   if (ws.length > 400) return null;
 
   for (let count = 2; count <= maxLines; count++) {
@@ -217,7 +231,10 @@ export function rewrap(
       best = next;
     }
     const done = best[ws.length];
-    if (done) return done.cuts.map((cut, n) => line(n ? done.cuts[n - 1]! : 0, cut)).join('\n');
+    if (done) {
+      const out = done.cuts.map((cut, n) => line(n ? done.cuts[n - 1]! : 0, cut));
+      return out.some((l) => looksTimed(l, format)) ? null : out.join('\n');
+    }
   }
   return null;
 }
@@ -255,8 +272,11 @@ function rawLength(source: string, word: string): number {
   return i;
 }
 
-/** Cut raw text at an offset, closing open tags before the cut and reopening them after it. */
-export function cutText(text: string, at: number, format: Format): [string, string] {
+/**
+ * Cut raw text at an offset, closing open tags before the cut and reopening them after it. When a
+ * WebVTT word timestamp sits at the cut, it is taken out and returned as the third value.
+ */
+export function cutText(text: string, at: number, format: Format): [string, string, string?] {
   let pos = 0;
   let head = '';
   let tail = '';
@@ -281,5 +301,27 @@ export function cutText(text: string, at: number, format: Format): [string, stri
     .map((tag) => `</${/^<([a-z]+)/i.exec(tag)?.[1] ?? 'c'}>`)
     .reverse()
     .join('');
-  return [head.trim() + closers, anchor + open.join('') + tail.trim()];
+  if (format === 'srt') return [head.trim() + closers, anchor + open.join('') + tail.trim()];
+
+  // The cut can leave empty tags and the timestamp on either side of it.
+  let stamp: string | undefined;
+  let a = head.trim() + closers;
+  let b = open.join('') + tail.trim();
+  for (let before = ''; before !== a + b;) {
+    before = a + b;
+    a = a
+      .replace(/<([a-z]+)[^<>]*><\/\1>$/i, '')
+      .replace(/<([\d:.]+)>((?:<\/[a-z]*>)*)$/i, (_, t: string, closing: string) => {
+        stamp = t;
+        return closing;
+      })
+      .trimEnd();
+    b = b
+      .replace(/^((?:<[a-z][^<>]*>)*?)<([a-z]+)[^<>]*><\/\2>/i, '$1')
+      .replace(/^((?:<[a-z][^<>]*>)*)\s*<([\d:.]+)>/i, (_, opening: string, t: string) => {
+        stamp = t;
+        return opening;
+      });
+  }
+  return stamp ? [a, b, stamp] : [a, b];
 }

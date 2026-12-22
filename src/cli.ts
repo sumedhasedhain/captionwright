@@ -2,6 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
+  globSync,
   openSync,
   readFileSync,
   renameSync,
@@ -167,6 +169,7 @@ function runFix(
             rules: c.rules,
             before: side(c.before),
             after: side(c.after),
+            faster: c.faster,
           })),
           remaining: describe(after, result.doc),
         },
@@ -185,6 +188,7 @@ function runFix(
       ] as const) {
         print(`  ${mark} ${range(cue, doc)}  ${clean(cue.text)}`);
       }
+      if (c.faster) print(`    ${c.faster}`);
     }
     print(`Before: ${tally(before)}`);
     print(`After:  ${tally(after)}`);
@@ -219,7 +223,7 @@ function main(argv: string[]): number {
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  const [command, ...files] = positionals;
+  const [command, ...named] = positionals;
   if (values.help) {
     print(HELP);
     return 0;
@@ -236,6 +240,13 @@ function main(argv: string[]): number {
     throw new UsageError(
       command ? `Unknown command "${command}".` : 'Say what to do: check or fix.',
     );
+  // PowerShell and cmd hand patterns such as *.vtt over unexpanded.
+  const files = named.flatMap((f) => {
+    if (!/[*?]/.test(f) || existsSync(f)) return [f];
+    const found = globSync(f).sort();
+    if (found.length === 0) throw new Error(`No file matches ${clean(f)}`);
+    return found;
+  });
   if (files.length === 0) throw new UsageError(`Name a caption file to ${command}.`);
 
   let profile = PROFILES.find((p) => p.id === values.preset);

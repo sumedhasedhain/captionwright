@@ -96,7 +96,7 @@ export function TimingDialog({
           const ms = s === '' ? NaN : Math.round(Number(s) * 1000);
           if (!Number.isFinite(ms) || ms === 0)
             throw new EditError('Write a number of seconds, such as 1.5 or -0.4.');
-          commit(shift(doc, ms, scope === 'from' ? cue?.start : undefined));
+          commit(shift(doc, ms, scope === 'from' ? cue?.uid : undefined));
           return `Shifted ${scope === 'from' ? 'the later captions' : 'every caption'} by ${ms / 1000} s.`;
         })}
       >

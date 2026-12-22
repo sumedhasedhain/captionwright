@@ -2,7 +2,15 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { cuesOf, formatTime, parse, serialize, type Doc } from '../../src/core/parse.ts';
 import { PROFILES, withLimit, type Profile } from '../../src/core/profiles.ts';
-import { applyFixes, check, cps, cueMetrics, wpm, type RuleId } from '../../src/core/rules.ts';
+import {
+  applyFixes,
+  check,
+  cps,
+  cueMetrics,
+  timeParts,
+  wpm,
+  type RuleId,
+} from '../../src/core/rules.ts';
 import { cutText, graphemes, rewrap, splitPoint, visibleText } from '../../src/core/text.ts';
 
 const profile = (id: string) => PROFILES.find((p) => p.id === id)!;
@@ -253,10 +261,10 @@ describe('fixes', () => {
     withLimit(withLimit(netflix, 'minDuration', 'off'), 'maxDuration', 'off'),
   );
   const overlaps = (doc: Doc) => {
-    const cues = cuesOf(doc);
     const pairs = new Set<string>();
-    for (const a of cues)
-      for (const b of cues)
+    // Where times start again, the parts are not on one timeline yet.
+    for (const cues of timeParts(cuesOf(doc)))
+      for (const [a, b] of cues.flatMap((a) => cues.map((b) => [a, b] as const)))
         if (a.uid < b.uid && a.start < b.end && b.start < a.end) pairs.add(`${a.uid}/${b.uid}`);
     return pairs;
   };
@@ -275,8 +283,9 @@ describe('fixes', () => {
 
         const before = overlaps(doc);
         for (const pair of overlaps(once.doc)) expect(before).toContain(pair);
-        const errors = (d: Doc) => check(d, p).filter((i) => i.severity === 'error').length;
-        expect(errors(once.doc)).toBeLessThanOrEqual(errors(doc));
+        const errors = (d: Doc) =>
+          check(d, p).flatMap((i) => (i.severity === 'error' ? [`${i.rule} ${i.uid}`] : []));
+        expect(errors(doc)).toEqual(expect.arrayContaining(errors(once.doc)));
 
         expect(words(once.doc)).toEqual(words(doc));
         const starts = (d: Doc) =>
@@ -287,7 +296,7 @@ describe('fixes', () => {
         // And the result survives being saved and opened again.
         expect(applyFixes(parse(serialize(once.doc), `x.${doc.format}`), p).changes).toEqual([]);
       }),
-      { numRuns: 1500 },
+      { numRuns: Number(process.env.FUZZ_RUNS ?? 1500) },
     );
   });
 

@@ -58,7 +58,7 @@ export const PROFILES: readonly Profile[] = [
   { id: 'netflix-children', name: 'Netflix English, children', ...NETFLIX, maxCps: 17 },
   {
     id: 'bbc',
-    name: 'BBC',
+    name: 'BBC (unconfirmed)',
     source: 'https://www.bbc.co.uk/accessibility/forproducts/guides/subtitles/',
     note: 'Taken from published summaries, not from the BBC page itself, which could not be read while this preset was made. Check it before relying on it. The BBC gives online line length as a share of the picture; 37 characters is the broadcast figure.',
     maxCps: null,

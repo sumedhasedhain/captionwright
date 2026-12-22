@@ -57,13 +57,15 @@ function advice(
       };
     case 'min-duration':
       return { text: 'The next caption starts too soon. Merge the two, or move the next one.' };
+    case 'end-before-start':
+      return { text: 'There is no room for it here. Type the times it should have.' };
     case 'overlap':
       return {
-        text: 'Trimming would leave this one too short. Merge them, or adjust both by hand.',
+        text: 'Trimming would leave this one too short to read. Merge them, or adjust both by hand.',
       };
     case 'line-length':
     case 'lines':
-      return { text: 'The text does not fit when rewrapped.', action: 'split' };
+      return { text: 'It cannot be rewrapped to fit without other harm.', action: 'split' };
     case 'max-duration':
       return cueMetrics(cue, state.doc!.format).words > 6 && p.maxDuration
         ? { text: 'Split it, or trim it if the speech ends sooner.', action: 'split' }

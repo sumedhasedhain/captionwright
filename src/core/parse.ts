@@ -54,6 +54,7 @@ export type Block = Cue | RawBlock;
 export interface Doc {
   readonly format: Format;
   readonly bom: boolean;
+  /** Line break for new lines. In a double-spaced file this is the doubled break; see `isDoubled`. */
   readonly eol: string;
   /** Every readable timing line omits the hours field (allowed in WebVTT). */
   readonly shortTimes: boolean;
@@ -83,6 +84,13 @@ export function decode(bytes: Uint8Array): { text: string; notice?: string } {
       text: new TextDecoder(utf16, { ignoreBOM: true }).decode(bytes),
       notice: 'This file was UTF-16. It will be saved as UTF-8.',
     };
+  const guess = unmarkedUtf16(bytes);
+  if (guess)
+    return {
+      text: new TextDecoder(guess).decode(bytes),
+      notice:
+        'This file looks like UTF-16 without the usual mark. Check the text; it will be saved as UTF-8.',
+    };
   try {
     return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
   } catch {
@@ -98,9 +106,52 @@ export function decode(bytes: Uint8Array): { text: string; notice?: string } {
   }
 }
 
+/** Digits, spaces and line breaks have a zero byte in UTF-16, always on the same side. */
+function unmarkedUtf16(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  const size = Math.min(bytes.length, 4096);
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < size; i++)
+    if (bytes[i] === 0) {
+      if (i % 2) odd++;
+      else even++;
+    }
+  if (even === 0 && odd > 3 && odd > size / 20) return 'utf-16le';
+  if (odd === 0 && even > 3 && even > size / 20) return 'utf-16be';
+  return null;
+}
+
 // Deliberately wider than either specification, so that near misses can be repaired, not dropped.
-const STAMP = String.raw`(?:(\d{1,4}):)?(\d{1,2}):(\d{1,2})(?:([.,])(\d{1,9}))?`;
-const TIMING = new RegExp(String.raw`^\s*${STAMP}\s*-->\s*${STAMP}(?=\s|$)(.*)$`, 's');
+const STAMP = String.raw`(?:(\d{1,4}) ?: ?)?(\d{1,2}) ?: ?(\d{1,2})(?: ?([.,]) ?(\d{1,9}))?`;
+const DASH = String.raw`[-\u2010-\u2015\u2212=~]`;
+const HEAD = String.raw`(?:>+|&gt;|\u203A|\u00BB)`;
+const ARROW_SIGN = String.raw`[\u2192\u21D2\u279C\u2794\u27F6]`;
+const TIMING = new RegExp(
+  String.raw`^\s*${STAMP}\s*((?:${DASH} ?)*${HEAD}|${ARROW_SIGN}|(?:${DASH} ?)+)\s*${STAMP}(?=\s|$)(.*)$`,
+  's',
+);
+
+// Lines that hold cue times but cannot be read as a timing line. They are never caption text.
+const PART = String.raw`\d{1,2} ?: ?\d{1,2} ?[.,;:] ?\d{1,3}(?!\d)`;
+const FULL = String.raw`(?<![<\d:.,])\d{1,4} ?: ?\d{1,2} ?: ?\d{1,2} ?[.,;:] ?\d{2,3}(?!\d)`;
+const NEAR_ARROW = new RegExp(
+  [
+    String.raw`\d[:.,;]\d+\s*-->`,
+    String.raw`-->\s*\d+[:.,;]\d`,
+    String.raw`${PART}\s*(?:(?:${DASH} ?)+${HEAD}|${ARROW_SIGN})`,
+    String.raw`(?:${DASH} ?${HEAD}|${ARROW_SIGN})\s*(?:\d{1,4} ?: ?)?${PART}`,
+  ].join('|'),
+);
+const LONE_TIME = new RegExp(String.raw`^\s*${FULL}\s*$`);
+const TIMES = new RegExp(FULL, 'g');
+
+/** In WebVTT, "--&gt;" is the proper way to write an arrow inside a caption. */
+const escaped = (line: string, format: Format) => format === 'vtt' && line.includes('&gt;');
+
+export const looksTimed = (line: string, format: Format): boolean =>
+  !escaped(line, format) &&
+  (line.includes('-->') || /\d ?:/.test(line)) &&
+  (NEAR_ARROW.test(line) || LONE_TIME.test(line) || (line.match(TIMES)?.length ?? 0) > 1);
 const STRICT = {
   srt: /^\s*\d{2,}:\d{2}:\d{2},\d{3} --> \d{2,}:\d{2}:\d{2},\d{3}(\s|$)/,
   vtt: /^[ \t\f]*(\d{2,}:)?\d{2}:\d{2}\.\d{3}[ \t\f]*-->[ \t\f]*(\d{2,}:)?\d{2}:\d{2}\.\d{3}([ \t\f]|$)/,
@@ -122,14 +173,23 @@ function toMs(h = '0', m = '', s = '', frac = ''): number | null {
 export function parseTiming(line: string, format: Format): Timing | null {
   const m = TIMING.exec(line);
   if (!m) return null;
+  const arrow = m[6]!;
+  if (escaped(arrow, format)) return null;
+  if (arrow !== '-->') {
+    // "10:30 -> 11:45" and "1:23.45 - 1:24.10" are things people write in captions.
+    const hours = m[1] && m[7];
+    const fractions = m[5] && m[11];
+    const pointed = /[>;\u203A\u00BB\u2192\u21D2\u279C\u2794\u27F6]/.test(arrow);
+    if (pointed ? !hours && !fractions : !hours || !fractions) return null;
+  }
   const start = toMs(m[1], m[2], m[3], m[5]);
-  const end = toMs(m[6], m[7], m[8], m[10]);
+  const end = toMs(m[7], m[8], m[9], m[11]);
   if (start === null || end === null) return null;
   const t: Timing = {
     start,
     end,
-    settings: m[11] ?? '',
-    short: m[1] === undefined && m[6] === undefined,
+    settings: m[12] ?? '',
+    short: m[1] === undefined && m[7] === undefined,
   };
   if (!STRICT[format].test(line))
     t.malformed =
@@ -167,6 +227,28 @@ function splitLines(text: string): Line[] {
   return lines;
 }
 
+/** Programs that translate line breaks twice leave CR CR LF, or an empty line after every line. */
+export const isDoubled = (eol: string) => /^(\r\r\n|\r\n\r\n|\n\n|\r\r)$/.test(eol);
+
+/** The lines of a double-spaced file with each empty line folded into the break above it, or null. */
+function undouble(lines: Line[]): Line[] | null {
+  if (lines.length < 3) return null;
+  const out: Line[] = [];
+  for (let i = 0; i < lines.length; i += 2) {
+    const spare = lines[i + 1];
+    if (spare && spare.text !== '') return null;
+    out.push({ text: lines[i]!.text, eol: lines[i]!.eol + (spare?.eol ?? '') });
+  }
+  const { eol } = out[0]!;
+  if (!isDoubled(eol) || out.some((l, i) => l.eol !== eol && i < out.length - 1)) return null;
+  if (eol === '\r\r\n') return out;
+  // Plain blank lines could also be a file of empty captions. A double-spaced file still has a wider
+  // space above every timing line.
+  const clear = (i: number) => (i < 0 ? !isVtt(out[0]!.text) : out[i]!.text === '');
+  const spaced = out.every((l, i) => !l.text.includes('-->') || clear(i - 1) || clear(i - 2));
+  return spaced && out.some((l) => l.text === '') ? out : null;
+}
+
 const join = (lines: Line[]) => lines.map((l) => l.text + l.eol).join('');
 
 export const isVtt = (text: string) => /^\uFEFF?WEBVTT(?=[ \t\r\n]|$)/.test(text);
@@ -175,11 +257,13 @@ export function parse(input: string, fileName = ''): Doc {
   const bom = input.startsWith('\uFEFF');
   const text = bom ? input.slice(1) : input;
   const format: Format = isVtt(input) || /\.vtt$/i.test(fileName) ? 'vtt' : 'srt';
-  const lines = splitLines(text);
+  const found = splitLines(text);
+  const folded = undouble(found);
+  const lines = folded ?? found;
   const crlf = lines.filter((l) => l.eol === '\r\n').length;
   const lf = lines.filter((l) => l.eol === '\n').length;
   const cr = lines.filter((l) => l.eol === '\r').length;
-  const eol = crlf > lf && crlf >= cr ? '\r\n' : cr > lf ? '\r' : '\n';
+  const usual = crlf > lf && crlf >= cr ? '\r\n' : cr > lf ? '\r' : '\n';
   const blocks = format === 'vtt' ? parseVtt(lines, isVtt(input)) : parseSrt(lines);
   const cues = blocks.filter((b) => b.kind === 'cue');
   if (cues.length === 0 && !isVtt(input))
@@ -193,14 +277,17 @@ export function parse(input: string, fileName = ''): Doc {
   return {
     format,
     bom,
-    eol,
+    eol: folded ? folded[0]!.eol : usual,
     shortTimes,
-    blocks: blocks.map((b, pos) => ({ ...b, pos })),
+    blocks: blocks.map((b, pos) =>
+      folded && b.kind === 'raw' ? { ...b, pos, line: b.line * 2 - 1 } : { ...b, pos },
+    ),
   };
 }
 
 function makeCue(
-  label: Line | null,
+  /** The number or identifier, and any blank lines wrongly left below it. */
+  above: Line[],
   timing: Line,
   t: Timing,
   body: Line[],
@@ -215,7 +302,7 @@ function makeCue(
   return {
     kind: 'cue',
     uid: newUid(),
-    label: label ? label.text : null,
+    label: above[0]?.text ?? null,
     ...times,
     text,
     tail: (last ? last.eol : '') + join(after),
@@ -224,25 +311,39 @@ function makeCue(
       timing: timing.text,
       rawText,
       text,
-      labelEol: label?.eol ?? '',
+      labelEol: join(above).slice(above[0]?.text.length ?? 0),
       timingEol: timing.eol,
     },
   };
 }
 
-const LOOKS_TIMED = /\d[:.,]\d+\s*-->|-->\s*\d+[:.,]\d/;
-
 const isBlankSrt = (l: Line) => l.text.trim() === '';
+const isNumber = (l: Line | undefined) => !!l && /^\s*\d+\s*$/.test(l.text);
+
+/**
+ * Index of the number line that belongs to the timing line at `i`, or `i` if there is none. A number
+ * cut off from its times by a blank line counts, unless it could be the text of the caption above.
+ */
+function labelIndex(lines: Line[], i: number, from: number, lost = false): number {
+  if (i - 1 < from) return i;
+  if (isNumber(lines[i - 1])) return i - 1;
+  let n = i - 1;
+  while (n > from && isBlankSrt(lines[n]!)) n--;
+  if (!isNumber(lines[n]) || (n > 0 && !isBlankSrt(lines[n - 1]!))) return i;
+  let above = n - 1;
+  while (above >= from && isBlankSrt(lines[above]!)) above--;
+  return lost || above >= from || from === 0 ? n : i;
+}
 
 function parseSrt(lines: Line[]): Block[] {
   // Anchor on timing lines, not blank lines: SRT files in the wild have blank lines inside captions
   // and missing blank lines between them.
   const anchors: { label: number; timing: number; t: Timing }[] = [];
   lines.forEach((l, i) => {
-    const t = l.text.includes('-->') ? parseTiming(l.text, 'srt') : null;
+    const t = parseTiming(l.text, 'srt');
     if (!t) return;
-    const prev = lines[i - 1];
-    const label = prev && /^\s*\d+\s*$/.test(prev.text) ? i - 1 : i;
+    const label = labelIndex(lines, i, (anchors.at(-1)?.timing ?? -1) + 1);
+    if (label < i - 1) t.malformed ??= 'A blank line separates the number from its times';
     anchors.push({ label, timing: i, t });
   });
 
@@ -253,15 +354,15 @@ function parseSrt(lines: Line[]): Block[] {
     // A cue with an unreadable timing line must not become part of the previous caption's text.
     let bad = stop;
     for (let i = a.timing + 1; i < stop; i++)
-      if (LOOKS_TIMED.test(lines[i]!.text)) {
-        bad = i > a.timing + 1 && /^\s*\d+\s*$/.test(lines[i - 1]!.text) ? i - 1 : i;
+      if (looksTimed(lines[i]!.text, 'srt')) {
+        bad = labelIndex(lines, i, a.timing + 1, true);
         break;
       }
     let end = bad;
     while (end > a.timing + 1 && isBlankSrt(lines[end - 1]!)) end--;
     blocks.push(
       makeCue(
-        a.label < a.timing ? lines[a.label]! : null,
+        lines.slice(a.label, a.timing),
         lines[a.timing]!,
         a.t,
         lines.slice(a.timing + 1, end),
@@ -284,20 +385,23 @@ function raw(blocks: Block[], lines: Line[], line: number) {
   if (lines.length === 0) return;
   const type: RawType = lines.every(isBlankSrt)
     ? 'blank'
-    : lines.some((l) => l.text.includes('-->'))
+    : lines.some((l) => l.text.includes('-->') || looksTimed(l.text, 'srt'))
       ? 'bad-timing'
       : 'stray';
   blocks.push({ kind: 'raw', type, text: join(lines), line });
 }
 
-/** Block splitting follows "collect a WebVTT block" in https://www.w3.org/TR/webvtt1/#file-parsing */
+/**
+ * Block splitting follows "collect a WebVTT block" in https://www.w3.org/TR/webvtt1/#file-parsing,
+ * except that a near-miss timing line also starts a cue. Browsers would show it as text or drop it.
+ */
 function parseVtt(lines: Line[], signed: boolean): Block[] {
   const blocks: Block[] = [];
   let i = 0;
   if (signed) {
     let end = 1;
-    while (end < lines.length && lines[end]!.text !== '' && !lines[end]!.text.includes('-->'))
-      end++;
+    const open = (l: string) => l !== '' && !l.includes('-->') && !looksTimed(l, 'vtt');
+    while (end < lines.length && open(lines[end]!.text)) end++;
     while (end < lines.length && lines[end]!.text === '') end++;
     blocks.push({ kind: 'raw', type: 'header', text: join(lines.slice(0, end)), line: 1 });
     i = end;
@@ -305,12 +409,22 @@ function parseVtt(lines: Line[], signed: boolean): Block[] {
   let seenCue = false;
   while (i < lines.length) {
     const start = i;
+    const first = lines[start]!.text;
+    const kept: RawType | null = /^NOTE(?=[ \t]|$)/.test(first)
+      ? 'note'
+      : !seenCue && /^STYLE[ \t]*$/.test(first)
+        ? 'style'
+        : !seenCue && /^REGION[ \t]*$/.test(first)
+          ? 'region'
+          : null;
+    // Within a note, only a proper arrow starts a cue.
+    const starts = (l: string) => l.includes('-->') || (!kept && parseTiming(l, 'vtt') !== null);
     let timing = -1;
     while (i < lines.length && lines[i]!.text !== '') {
-      if (lines[i]!.text.includes('-->')) {
+      if (starts(lines[i]!.text)) {
         if (timing >= 0 || i - start > 1) break;
         timing = i;
-      }
+      } else if (timing >= 0 && looksTimed(lines[i]!.text, 'vtt')) break;
       i++;
     }
     const end = i;
@@ -320,7 +434,7 @@ function parseVtt(lines: Line[], signed: boolean): Block[] {
       seenCue = true;
       blocks.push(
         makeCue(
-          timing > start ? lines[start]! : null,
+          lines.slice(start, timing),
           lines[timing]!,
           t,
           lines.slice(timing + 1, end),
@@ -330,34 +444,30 @@ function parseVtt(lines: Line[], signed: boolean): Block[] {
       );
       continue;
     }
-    const first = lines[start]!.text;
+    const lost = () => lines.slice(start, end).some((l) => looksTimed(l.text, 'vtt'));
     const type: RawType =
       timing >= 0
         ? 'bad-timing'
         : end === start
           ? 'blank'
-          : /^NOTE(?=[ \t]|$)/.test(first)
-            ? 'note'
-            : !seenCue && /^STYLE[ \t]*$/.test(first)
-              ? 'style'
-              : !seenCue && /^REGION[ \t]*$/.test(first)
-                ? 'region'
-                : 'stray';
+          : (kept ?? (lost() ? 'bad-timing' : 'stray'));
     blocks.push({ kind: 'raw', type, text: join(lines.slice(start, i)), line: start + 1 });
   }
   return blocks;
 }
 
-function cueHead(cue: Cue, doc: Doc): string {
+function cueHead(cue: Cue, doc: Doc, moved: boolean): string {
   const { src } = cue;
   const eol = doc.eol;
-  const label = cue.label === null ? '' : cue.label + (src?.labelEol || eol);
+  const label = cue.label === null ? '' : cue.label + ((!moved && src?.labelEol) || eol);
   const stamp = (ms: number) => formatTime(ms, doc.format, doc.shortTimes);
   const timing = src ? src.timing : `${stamp(cue.start)} --> ${stamp(cue.end)}${cue.settings}`;
   return label + timing;
 }
 
-export function serialize(doc: Doc): string {
+export function serialize(opened: Doc): string {
+  // Edits could leave a double-spaced file half and half, which no program would read correctly.
+  const doc = isDoubled(opened.eol) && !untouched(opened) ? closeUp(opened) : opened;
   let out = doc.bom ? '\uFEFF' : '';
   const { eol, blocks } = doc;
   blocks.forEach((b, i) => {
@@ -365,37 +475,75 @@ export function serialize(doc: Doc): string {
     if (b.kind === 'raw') s = b.text;
     else {
       const textRaw = b.src && b.text === b.src.text ? b.src.rawText : b.text.split('\n').join(eol);
-      s = cueHead(b, doc);
+      s = cueHead(b, doc, i > 0 && !undisturbed(blocks[i - 1]!, b));
       // An untouched cue may legitimately end right after its timing line.
       if (textRaw !== '') s += (b.src?.timingEol || eol) + textRaw + b.tail;
       else s += (b.src && b.src.text === '' ? b.src.timingEol : eol) + b.tail;
     }
     // Blocks that were moved, inserted or came last may lack the blank line that separates them.
     const next = blocks[i + 1];
-    if (next?.kind === 'cue' && !undisturbed(b, next)) s = ensureBlankLine(s, eol);
+    if (next && !undisturbed(b, next)) s = ensureBlankLine(s, eol);
     out += s;
   });
   return out;
 }
 
-/** Blocks that sat next to each other in the opened file keep whatever separated them. */
-function undisturbed(a: Block, b: Cue): boolean {
+const untouched = (doc: Doc) =>
+  doc.blocks.every(
+    (b, i) => b.pos === i && (b.kind === 'raw' || (!!b.src && b.text === b.src.text)),
+  );
+
+/** Untouched blocks that sat next to each other in the opened file keep whatever separated them. */
+function undisturbed(a: Block, b: Block): boolean {
   if (a.pos === undefined || b.pos !== a.pos + 1) return false;
-  return a.kind === 'raw' || (!!a.src && (a.text === '') === (a.src.text === ''));
+  return a.kind === 'raw' || a.text === a.src?.text;
 }
 
 const ensureBlankLine = (s: string, eol: string) =>
-  /(\r\n\r\n|\n\n|\r\r|\n\r\n)$/.test(s) ? s : /[\r\n]$/.test(s) ? s + eol : s + eol + eol;
+  isDoubled(eol)
+    ? s + (s.endsWith(eol + eol) ? '' : s.endsWith(eol) ? eol : eol + eol)
+    : /(\r\n\r\n|\n\n|\r\r|\n\r\n)$/.test(s)
+      ? s
+      : /[\r\n]$/.test(s)
+        ? s + eol
+        : s + eol + eol;
+
+/** Give a double-spaced file ordinary line breaks. */
+export function closeUp(doc: Doc): Doc {
+  if (!isDoubled(doc.eol)) return doc;
+  const eol = doc.eol.slice(Math.floor(doc.eol.length / 2));
+  const fix = (s: string) => s.replaceAll(doc.eol, eol);
+  return {
+    ...doc,
+    eol,
+    blocks: doc.blocks.map((b): Block => {
+      if (b.kind === 'raw') return { ...b, text: fix(b.text) };
+      const src = b.src && {
+        ...b.src,
+        rawText: fix(b.src.rawText),
+        labelEol: fix(b.src.labelEol),
+        timingEol: fix(b.src.timingEol),
+      };
+      return { ...b, tail: fix(b.tail), ...(src && { src }) };
+    }),
+  };
+}
 
 export const cuesOf = (doc: Doc): Cue[] => doc.blocks.filter((b): b is Cue => b.kind === 'cue');
 
-/** The caption text a payload may contain: no blank lines and no arrow, which would end the cue. */
+/**
+ * The caption text a payload may contain: no blank lines, no arrow and nothing that reads as a timing
+ * line, any of which would end the cue when the file is opened again.
+ */
 export function safePayload(text: string, format: Format): string {
   return text
     .split(/\r\n|\n|\r/)
     .filter((l) => l.trim() !== '')
     .join('\n')
-    .replace(/-->/g, format === 'vtt' ? '--&gt;' : '->');
+    .replace(/-->/g, format === 'vtt' ? '--&gt;' : '->')
+    .split('\n')
+    .map((l) => (looksTimed(l, format) ? l.replace(/(\d) ?[:.,;] ?(?=\d)/g, '$1 ') : l))
+    .join('\n');
 }
 
 /** Edit a cue. The original timing line survives unless a time, the settings or its validity changed. */

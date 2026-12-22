@@ -67,7 +67,9 @@ describe('retiming', () => {
   it('shifts everything, or everything from one caption on', () => {
     const doc = parse(SRT);
     expect(cuesOf(shift(doc, 1500)).map((c) => c.start)).toEqual([2500, 5500, 9500]);
-    expect(cuesOf(shift(doc, -500, 4000)).map((c) => c.start)).toEqual([1000, 3500, 7500]);
+    expect(cuesOf(shift(doc, -500, cuesOf(doc)[1]!.uid)).map((c) => c.start)).toEqual([
+      1000, 3500, 7500,
+    ]);
     expect(() => shift(doc, -1001)).toThrow(/0.001 s before the start/);
   });
   it('moves karaoke timestamps with their cue and keeps settings and notes', () => {

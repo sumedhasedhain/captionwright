@@ -70,7 +70,7 @@ describe('fix', () => {
     put('talk.srt', sample);
     const r = run('fix', 'talk.srt');
     expect(r.stdout).toContain('Nothing written');
-    expect(r.stdout).toContain('After:  13 errors, 1 warning, 3 hints');
+    expect(r.stdout).toContain('After:  13 errors, 4 warnings, 3 hints');
     expect(r.status).toBe(1);
     expect(get('talk.srt')).toBe(sample);
   });
@@ -120,4 +120,17 @@ describe('mistakes exit 2 and say what to do', () => {
     expect(r.stderr).toMatch(message);
     expect(r.stderr).not.toMatch(/\n\s+at /);
   });
+});
+
+it('expands a pattern that the shell left alone', () => {
+  // PowerShell passes *.srt on unchanged.
+  put('pattern-1.srt', '1\n00:00:01,000 --> 00:00:03,000\nOne\n');
+  put('pattern-2.srt', '1\n00:00:01,000 --> 00:00:03,000\nTwo\n');
+  const all = run('check', 'pattern-*.srt', '--json');
+  expect(JSON.parse(all.stdout).map((r: { file: string }) => r.file)).toEqual([
+    'pattern-1.srt',
+    'pattern-2.srt',
+  ]);
+  const none = run('check', '*.nothing');
+  expect([none.status, none.stderr]).toEqual([2, expect.stringContaining('No file matches')]);
 });

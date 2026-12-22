@@ -1,6 +1,8 @@
 import {
+  closeUp,
   cuesOf,
   editCue,
+  isDoubled,
   repairTiming,
   type Block,
   type Cue,
@@ -14,9 +16,11 @@ export const RULES = {
   signature: 'Missing WEBVTT header',
   'bad-timing': 'Unreadable timing line',
   stray: 'Text outside any caption',
+  spacing: 'Every line break doubled',
   numbering: 'Caption numbers out of sequence',
   timestamp: 'Badly written timestamp',
   order: 'Captions out of order',
+  restart: 'Times start again',
   'end-before-start': 'Ends before it starts',
   overlap: 'Overlap',
   gap: 'Gap too small',
@@ -30,6 +34,7 @@ export const RULES = {
   'blank-line': 'Blank line inside caption',
   empty: 'Empty caption',
   silence: 'Long stretch without captions',
+  rolling: 'Rolling captions',
   'no-speakers': 'No speakers identified',
   'no-sounds': 'No sounds described',
 } as const;
@@ -52,6 +57,8 @@ export interface Change {
   rules: RuleId[];
   before: Cue;
   after: Cue;
+  /** Set when a caption that was already too fast had to become faster, to remove another error. */
+  faster?: string;
 }
 
 /** DCMP names no line length, so rewrapping to its line count needs a house figure. */
@@ -96,20 +103,51 @@ function placedApart(a: Cue, b: Cue): boolean {
   return place(a) !== place(b);
 }
 
-function fixText(cue: Cue, p: Profile, format: Format): string {
-  let text = cue.text;
-  if (/^[ \t]*\n|\n[ \t]*(\n|$)/.test(text))
-    text = text
-      .split('\n')
-      .filter((l) => l.trim() !== '')
-      .join('\n');
-  const m = text === cue.text ? cueMetrics(cue, format) : measure(text, format);
-  const maxChars = p.maxLineChars ?? FALLBACK_LINE_CHARS;
-  const long = p.maxLineChars !== null && m.lengths.some((n) => n > maxChars);
-  if (long || m.lines.length > p.maxLines || isOrphaned(m, text, format))
-    return rewrap(text, format, maxChars, p.maxLines) ?? text;
-  return text;
+/**
+ * A number or a WebVTT keyword below a blank line is what remains of something else, usually a caption
+ * whose times were lost. Closing up the blank line would put it on screen.
+ */
+function hasRemains(text: string): boolean {
+  let blank = false;
+  for (const line of text.split('\n')) {
+    const l = line.trim();
+    if (blank && /^(?:\d+|NOTE(?:\s.*)?|STYLE|REGION)$/.test(l)) return true;
+    blank = l === '';
+  }
+  return false;
 }
+
+/** In WebVTT only a truly empty line ends a cue, and the parser never puts one inside. */
+function dropBlankLines(text: string, format: Format): string {
+  if (format === 'vtt' || hasRemains(text)) return text;
+  return text
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .join('\n');
+}
+
+function textProblems(cue: Cue, p: Profile, format: Format): RuleId[] {
+  const m = cueMetrics(cue, format);
+  const rules: RuleId[] = [];
+  if (p.maxLineChars !== null && m.lengths.some((n) => n > p.maxLineChars!))
+    rules.push('line-length');
+  if (m.lines.filter((l) => l.trim() !== '').length > p.maxLines) rules.push('lines');
+  if (format === 'srt' && m.chars > 0 && m.lines.some((l) => l.trim() === ''))
+    rules.push('blank-line');
+  if (isOrphaned(m, cue.text, format)) rules.push('orphan');
+  return rules;
+}
+
+/** Milliseconds the text needs on screen to stay within the reading speed. */
+function toRead(cue: Cue, p: Profile, format: Format): number {
+  const m = cueMetrics(cue, format);
+  return Math.max(
+    p.maxCps ? (m.chars * 1000) / p.maxCps : 0,
+    p.maxWpm ? (m.words * 60000) / p.maxWpm : 0,
+  );
+}
+const tooFast = (cue: Cue, p: Profile, format: Format) =>
+  cue.end - cue.start < toRead(cue, p, format) - 1e-3;
 
 /**
  * The out-time a cue should have. In-times are never moved: they are what is synchronised to speech.
@@ -128,21 +166,25 @@ function fixEnd(
   const limit = next ? next.start - Math.ceil(gapMs(p)) : Infinity;
   const floor = Math.ceil(p.minDuration ?? FALLBACK_MIN_DURATION);
   const longest = p.maxDuration ?? Infinity;
-  // A cue with no duration is only given one where a real one fits: not on top of an earlier caption
+  const reading = toRead(cue, p, format);
+  // A cue with no duration is only given one where it can be read: not on top of an earlier caption
   // that is still showing, and not squeezed in before the next.
-  if (cue.end <= start && (busyUntil > start || limit - start < floor)) return cue.end;
+  const room = Math.min(limit - start, Math.max(longest, floor));
+  if (end <= start && (busyUntil > start || room < Math.max(floor, reading))) return end;
+  if (next && end > start && next.start - end < Math.floor(gapMs(p)) && !placedApart(cue, next)) {
+    // Never trade a small gap or an overlap for a new reading-speed error. A caption that is already
+    // too fast gives up its overlap, but no more than that.
+    const target =
+      limit - start >= reading
+        ? limit
+        : next.start - start >= reading || tooFast(cue, p, format)
+          ? Math.min(end, next.start)
+          : end;
+    if (target - start >= floor) end = target;
+  }
 
-  const apart = next && placedApart(cue, next);
-  const tooClose = next && next.start - end < Math.floor(gapMs(p));
-  if (tooClose && !apart && end > start && limit - start >= floor) end = limit;
-
-  const m = cueMetrics(cue, format);
-  const needed = Math.max(
-    p.minDuration ?? (end <= start ? FALLBACK_MIN_DURATION : 0),
-    p.maxCps ? (m.chars * 1000) / p.maxCps : 0,
-    p.maxWpm ? (m.words * 60000) / p.maxWpm : 0,
-  );
-  if (m.chars > 0)
+  const needed = Math.max(p.minDuration ?? (end <= start ? FALLBACK_MIN_DURATION : 0), reading);
+  if (cueMetrics(cue, format).chars > 0)
     end = Math.max(end, Math.min(start + Math.ceil(Math.min(needed, longest)), limit));
 
   if (
@@ -164,16 +206,42 @@ function fixCue(
   p: Profile,
   format: Format,
 ): Cue {
-  let out = cue;
-  const text = fixText(cue, p, format);
-  if (text !== cue.text) out = editCue(out, { text });
-  const end = fixEnd(out, next, busyUntil, p, format);
-  if (end !== out.end) out = editCue(out, { end });
+  const timed = (c: Cue) => {
+    const end = fixEnd(c, next, busyUntil, p, format);
+    return end === c.end ? c : editCue(c, { end });
+  };
+  const text = dropBlankLines(cue.text, format);
+  const base = text === cue.text ? cue : editCue(cue, { text });
+  let out = timed(base);
+  const problems = textProblems(base, p, format).filter((r) => r !== 'blank-line');
+  if (problems.length > 0 && !(format === 'srt' && hasRemains(text))) {
+    const wrapped = rewrap(text, format, p.maxLineChars ?? FALLBACK_LINE_CHARS, p.maxLines) ?? text;
+    if (wrapped !== text) {
+      // Joining lines adds a space to read. A lone word is never worth more speed; a real error is, but
+      // only where the caption was too fast to begin with.
+      const next = timed(editCue(base, { text: wrapped }));
+      const minor = problems.every((r) => r === 'orphan');
+      if (!tooFast(next, p, format) || (!minor && tooFast(cue, p, format))) out = next;
+    }
+  }
   if (out.malformed) out = repairTiming(out);
   return out;
 }
 
 const TEXT_RULES = new Set<RuleId>(['line-length', 'lines', 'orphan', 'blank-line']);
+
+/** In words, how much faster a caption became, if it is over the limit. */
+function speedUp(before: Cue, after: Cue, p: Profile, format: Format): string | undefined {
+  const say = (rate: typeof cps, limit: number | null, unit: string, digits: number) => {
+    const [a, b] = [rate(before, format), rate(after, format)];
+    return limit && b > limit + 1e-6 && b > a + 1e-6
+      ? `Now ${b.toFixed(digits)} ${unit}, was ${a.toFixed(digits)}; the limit is ${limit}.`
+      : undefined;
+  };
+  return (
+    say(cps, p.maxCps, 'characters per second', 1) ?? say(wpm, p.maxWpm, 'words per minute', 0)
+  );
+}
 
 function inspect(
   cue: Cue,
@@ -195,6 +263,12 @@ function inspect(
   const duration = cue.end - cue.start;
 
   if (cue.malformed) add('timestamp', 'error', `${cue.malformed}. Many players skip this caption.`);
+  if (format === 'srt' && !/^(\s+[a-z]\w*:\S*)*\s*$/i.test(cue.settings))
+    add(
+      'stray',
+      'warning',
+      `The timing line also holds text that will not be shown: ${cue.settings.trim().slice(0, 80)}`,
+    );
   if (m.chars === 0) add('empty', 'warning', 'This caption has no visible text.');
   if (duration <= 0) add('end-before-start', 'error', 'The out time is not after the in time.');
   else if (m.chars > 0) {
@@ -250,18 +324,23 @@ function inspect(
 
   const lineCount = m.lines.filter((l) => l.trim() !== '').length;
   const longest = m.lengths.reduce((a, b) => Math.max(a, b), 0);
-  if (p.maxLineChars !== null && longest > p.maxLineChars)
+  const text = new Set(textProblems(cue, p, format));
+  if (text.has('line-length'))
     add(
       'line-length',
       'error',
       `Longest line has ${longest} characters; the limit is ${p.maxLineChars}.`,
     );
-  if (lineCount > p.maxLines)
-    add('lines', 'error', `${lineCount} lines; the limit is ${p.maxLines}.`);
-  if (m.chars > 0 && m.lines.some((l) => l.trim() === ''))
-    add('blank-line', 'error', 'A blank line ends the caption early in most players.');
-  if (isOrphaned(m, cue.text, format))
-    add('orphan', 'warning', 'One short word sits alone on a line.');
+  if (text.has('lines')) add('lines', 'error', `${lineCount} lines; the limit is ${p.maxLines}.`);
+  if (text.has('blank-line'))
+    add(
+      'blank-line',
+      'error',
+      hasRemains(cue.text)
+        ? 'What follows the blank line looks like the rest of something else. Delete it, or give it its own times.'
+        : 'A blank line ends the caption early in most players.',
+    );
+  if (text.has('orphan')) add('orphan', 'warning', 'One short word sits alone on a line.');
 
   if (issues.length > 0) {
     const fixed = fixCue(cue, next, busyUntil, p, format);
@@ -269,7 +348,8 @@ function inspect(
       for (const issue of issues) {
         if (issue.severity === 'info') continue;
         if (issue.rule === 'timestamp') issue.fixable = true;
-        else if (TEXT_RULES.has(issue.rule)) issue.fixable = fixed.text !== cue.text;
+        else if (TEXT_RULES.has(issue.rule))
+          issue.fixable = !textProblems(fixed, p, format).includes(issue.rule);
         else if (issue.rule === 'overlap' || issue.rule === 'gap')
           issue.fixable =
             next !== undefined &&
@@ -287,11 +367,34 @@ function inspect(
   return issues;
 }
 
-/** Cues in time order; the array itself when it is already sorted. */
-function byTime(cues: readonly Cue[]): readonly Cue[] {
-  return cues.every((c, i) => i === 0 || cues[i - 1]!.start <= c.start)
-    ? cues
-    : cues.map((c) => c).sort((a, b) => a.start - b.start);
+/** More backward jumps than this is a jumble, not a few files joined together. */
+const MAX_RUNS = 50;
+
+/**
+ * Cues in time order, in parts. There is one part, unless the times start again as they do when files
+ * are joined end to end. Sorting across that point would shuffle two videos together.
+ */
+export function timeParts(cues: readonly Cue[]): Cue[][] {
+  const runs: Cue[][] = [];
+  cues.forEach((c, i) => {
+    if (i === 0 || c.start < cues[i - 1]!.start) runs.push([c]);
+    else runs.at(-1)!.push(c);
+  });
+  const parts: Cue[][] = [];
+  for (const run of runs) {
+    const above = parts.at(-1);
+    if (!above || (runs.length <= MAX_RUNS && restarts(above, run))) parts.push(run);
+    else for (const c of run) above.push(c);
+  }
+  return parts.map((p) => p.sort((a, b) => a.start - b.start));
+}
+
+/** Heuristic: the run goes back over at least half of the part above it and then runs alongside it. */
+function restarts(above: Cue[], run: Cue[]): boolean {
+  if (run.length < 3) return false;
+  const passed = above.filter((c) => c.start >= run[0]!.start).length;
+  const first = above.reduce((n, c) => Math.min(n, c.start), Infinity);
+  return passed >= 3 && passed * 2 >= above.length && run.at(-1)!.start > first;
 }
 
 interface Cached {
@@ -338,13 +441,33 @@ export function check(doc: Doc, profile: Profile): Issue[] {
         `Line ${b.line} is outside any caption and will not be shown: ${excerpt}`,
       );
   }
-  if (format === 'srt' && !numbered(cues))
+  if (renumber(doc) !== doc)
     file('numbering', 'warning', 'Caption numbers are missing or do not count up by one.', true);
 
-  const sorted = byTime(cues);
+  if (isDoubled(doc.eol))
+    file(
+      'spacing',
+      'error',
+      'Every line is followed by an empty one, so most players show no text. The line breaks were probably converted twice.',
+      true,
+    );
+
+  const parts = timeParts(cues);
+  const sorted = parts.flat();
+  const starts = new Set(parts.map((p) => p[0]));
   let busyUntil = 0;
   sorted.forEach((cue, i) => {
-    const next = sorted[i + 1];
+    const next = starts.has(sorted[i + 1]) ? undefined : sorted[i + 1];
+    if (starts.has(cue)) busyUntil = 0;
+    if (i > 0 && starts.has(cue))
+      issues.push({
+        rule: 'restart',
+        severity: 'error',
+        message:
+          'The times start again here, as if two files were joined. Shift this caption and those below it to where the second part begins.',
+        uid: cue.uid,
+        fixable: false,
+      });
     const busy = busyUntil > cue.start;
     let hit = cache.get(cue);
     if (!hit || hit.next !== next || hit.busy !== busy || hit.profile !== profile) {
@@ -354,9 +477,16 @@ export function check(doc: Doc, profile: Profile): Issue[] {
     issues.push(...hit.issues);
     busyUntil = Math.max(busyUntil, cue.end);
   });
-  if (sorted !== cues)
+  if (sorted.some((c, i) => c !== cues[i])) {
+    // The first caption of each part as it stands in the file, which may not be its earliest.
+    const heads = new Set<Cue | undefined>();
+    let n = 0;
+    for (const p of parts) {
+      heads.add(cues[n]);
+      n += p.length;
+    }
     cues.forEach((cue, i) => {
-      if (i > 0 && cue.start < cues[i - 1]!.start)
+      if (i > 0 && cue.start < cues[i - 1]!.start && !heads.has(cue))
         issues.push({
           rule: 'order',
           severity: 'error',
@@ -365,6 +495,14 @@ export function check(doc: Doc, profile: Profile): Issue[] {
           fixable: true,
         });
     });
+  }
+
+  if (rolls(cues, format))
+    file(
+      'rolling',
+      'info',
+      'These look like rolling captions, where each one repeats the line before, as in automatic captions from YouTube. Their reading speeds mean little, and the repeats are not removed.',
+    );
 
   if (cues.length >= HEURISTIC_MIN_CUES) {
     const shown = cues.map((c) => c.text);
@@ -384,30 +522,58 @@ export function check(doc: Doc, profile: Profile): Issue[] {
   return issues;
 }
 
+function rolls(cues: readonly Cue[], format: Format): boolean {
+  let repeats = 0;
+  let last = '';
+  for (const c of cues) {
+    const lines = cueMetrics(c, format).lines.filter((l) => l.trim() !== '');
+    if (lines.length > 1 && last && lines[0]!.trim() === last) repeats++;
+    last = lines.at(-1)?.trim() ?? last;
+  }
+  return repeats >= 5 && repeats * 3 >= cues.length;
+}
+
 // Heuristics for the whole-file hints above.
 const SPEAKER =
   /<v[ .][^<>]*>|^[ \t]*(?:[-–—]|>>)[ \t]*\S|^[ \t]*[[(]?\p{Lu}[\p{L}\d .'-]{0,24}[\])]?:/mu;
 const SOUND = /\[[^[\]]+\]|\([^()]+\)|[♪♫]/;
 
-function numbered(cues: readonly Cue[]): boolean {
-  return cues.every((c, i) => {
-    if (c.label === null || !/^\s*\d+\s*$/.test(c.label)) return false;
-    return i === 0 || Number(c.label) === Number(cues[i - 1]!.label) + 1;
-  });
+/**
+ * The number each caption should have. Unreadable captions kept in the file use up their own numbers,
+ * so that no number appears twice.
+ */
+function numbers(doc: Doc, first: number): Map<Block, string> {
+  const out = new Map<Block, string>();
+  let n = first;
+  for (const b of doc.blocks)
+    if (b.kind === 'cue') out.set(b, String(n++));
+    else if (b.type === 'bad-timing')
+      for (const l of b.text.split(/[\r\n]+/)) if (l.trim() === String(n)) n++;
+  return out;
 }
+
+const isNumbered = (doc: Doc, wanted: Map<Block, string>) =>
+  cuesOf(doc).every(
+    (c) => /^\s*0*\d+\s*$/.test(c.label ?? '') && Number(c.label) === Number(wanted.get(c)),
+  );
+
+/** The number the first caption has now, if the file is numbered at all. */
+export const firstNumber = (doc: Doc) => {
+  const label = cuesOf(doc)[0]?.label?.trim() ?? '';
+  return /^\d+$/.test(label) ? Number(label) : 1;
+};
 
 /** Give SRT cues consecutive numbers, starting from `first`. */
 export function renumber(doc: Doc, first?: number): Doc {
-  const cues = cuesOf(doc);
   if (doc.format !== 'srt') return doc;
-  if (numbered(cues) && (first === undefined || Number(cues[0]?.label) === first)) return doc;
-  let n = first ?? (cues[0]?.label?.trim() === '0' ? 0 : 1);
+  if (first === undefined && isNumbered(doc, numbers(doc, firstNumber(doc)))) return doc;
+  const wanted = numbers(doc, first ?? (firstNumber(doc) === 0 ? 0 : 1));
+  if (isNumbered(doc, wanted)) return doc;
   return {
     ...doc,
     blocks: doc.blocks.map((b) => {
-      if (b.kind !== 'cue') return b;
-      const label = String(n++);
-      return b.label?.trim() === label ? b : editCue(b, { label });
+      const label = wanted.get(b);
+      return b.kind !== 'cue' || b.label?.trim() === label ? b : editCue(b, { label });
     }),
   };
 }
@@ -420,22 +586,28 @@ export interface FixResult {
 }
 
 /** Apply every safe fix, or only those for one cue. Applying it twice changes nothing more. */
-export function applyFixes(doc: Doc, profile: Profile, uid?: number): FixResult {
-  const { format } = doc;
+export function applyFixes(opened: Doc, profile: Profile, uid?: number): FixResult {
+  const { format } = opened;
+  const doc = uid === undefined ? closeUp(opened) : opened;
   const notes: string[] = [];
   const before = check(doc, profile);
   const cues = cuesOf(doc);
-  const sorted = byTime(cues);
+  const parts = timeParts(cues);
+  const sorted = parts.flat();
+  const starts = new Set(parts.map((p) => p[0]));
   const changes: Change[] = [];
   const replaced = new Map<Cue, Cue>();
   let busyUntil = 0;
   sorted.forEach((cue, i) => {
+    if (starts.has(cue)) busyUntil = 0;
+    const next = starts.has(sorted[i + 1]) ? undefined : sorted[i + 1];
     const skip = uid !== undefined && cue.uid !== uid;
-    const fixed = skip ? cue : fixCue(cue, sorted[i + 1], busyUntil, profile, format);
+    const fixed = skip ? cue : fixCue(cue, next, busyUntil, profile, format);
     busyUntil = Math.max(busyUntil, fixed.end);
     if (fixed === cue) return;
     replaced.set(cue, fixed);
-    changes.push({ uid: cue.uid, rules: [], before: cue, after: fixed });
+    const faster = speedUp(cue, fixed, profile, format);
+    changes.push({ uid: cue.uid, rules: [], before: cue, after: fixed, ...(faster && { faster }) });
   });
   const rulesOf = new Map<number, RuleId[]>();
   for (const i of before)
@@ -443,6 +615,7 @@ export function applyFixes(doc: Doc, profile: Profile, uid?: number): FixResult 
       rulesOf.set(i.uid, [...(rulesOf.get(i.uid) ?? []), i.rule]);
   for (const c of changes) c.rules = rulesOf.get(c.uid) ?? [];
 
+  if (doc !== opened) notes.push('Removed the doubled line breaks.');
   const order = uid === undefined ? sorted : cues;
   let n = 0;
   let blocks: Block[] = doc.blocks.map((b) => {
@@ -450,7 +623,7 @@ export function applyFixes(doc: Doc, profile: Profile, uid?: number): FixResult 
     const cue = order[n++]!;
     return replaced.get(cue) ?? cue;
   });
-  if (order !== cues) notes.push('Sorted the captions by start time.');
+  if (order.some((c, i) => c !== cues[i])) notes.push('Sorted the captions by start time.');
   if (uid === undefined && before.some((i) => i.rule === 'signature')) {
     blocks = [
       { kind: 'raw', type: 'header', text: 'WEBVTT' + doc.eol + doc.eol, line: 1 },

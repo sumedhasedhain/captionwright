@@ -3,6 +3,7 @@ import {
   cuesOf,
   editCue,
   newUid,
+  parseClock,
   safePayload,
   type Block,
   type Cue,
@@ -10,7 +11,7 @@ import {
   type Format,
 } from './parse.ts';
 import type { Profile } from './profiles.ts';
-import { renumber } from './rules.ts';
+import { firstNumber, renumber } from './rules.ts';
 import { cutText, graphemes, rewrap, splitPoint, tokenize, visibleText } from './text.ts';
 
 export class EditError extends Error {}
@@ -26,11 +27,6 @@ function splice(doc: Doc, uid: number, make: (cue: Cue) => Block[]): Doc {
     },
     firstNumber(doc),
   );
-}
-
-function firstNumber(doc: Doc): number {
-  const label = cuesOf(doc)[0]?.label?.trim() ?? '';
-  return /^\d+$/.test(label) ? Number(label) : 1;
 }
 
 function find(doc: Doc, uid: number): Cue {
@@ -86,23 +82,30 @@ function place(doc: Doc, cue: Cue, before: Cue | undefined): Doc {
   return renumber({ ...doc, blocks: [...doc.blocks, cue] }, firstNumber(doc));
 }
 
-/** Split a caption in two. The cut time is estimated from the share of text on each side. */
+/**
+ * Split a caption in two. The second starts at the word timestamp at the cut, if there is one;
+ * otherwise the time is estimated from the share of text on each side.
+ */
 export function splitCue(
   doc: Doc,
   uid: number,
   profile: Profile,
   offset?: number,
-): { doc: Doc; uid: number } {
+): { doc: Doc; uid: number; exact: boolean } {
   const cue = find(doc, uid);
   const { format } = doc;
   const at = offset ?? splitPoint(cue.text, format);
-  const [a, b] = at === null ? ['', ''] : cutText(cue.text, at, format);
+  const [a, b, spoken] = at === null ? ['', ''] : cutText(cue.text, at, format);
   const [na, nb] = [a, b].map((t) => graphemes(visibleText(t, format).replace(/\n/g, '')));
   if (!na || !nb) throw new EditError('There must be text on both sides of the split.');
   const gap = Math.ceil((profile.minGapFrames * 1000) / profile.fps);
   const room = cue.end - cue.start - gap;
   if (room < 200) throw new EditError('This caption is too short to split.');
-  const cut = cue.start + Math.round((room * na) / (na + nb));
+  const known = spoken ? (parseClock(spoken) ?? 0) - gap : 0;
+  const cut =
+    known > cue.start && known + gap < cue.end
+      ? known
+      : cue.start + Math.round((room * na) / (na + nb));
   const wrap = (t: string) => rewrap(t, format, profile.maxLineChars ?? 42, profile.maxLines) ?? t;
   const second: Cue = {
     ...blankCue(doc, cut + gap, cue.end, safePayload(wrap(b), format)),
@@ -110,7 +113,7 @@ export function splitCue(
     tail: cue.tail || doc.eol + doc.eol,
   };
   const first = editCue(cue, { end: cut, text: safePayload(wrap(a), format) });
-  return { doc: splice(doc, uid, () => [first, second]), uid: second.uid };
+  return { doc: splice(doc, uid, () => [first, second]), uid: second.uid, exact: cut === known };
 }
 
 /** Join a caption with the one after it in the file. */
@@ -135,8 +138,8 @@ export function mergeNext(doc: Doc, uid: number, profile: Profile): Doc {
 }
 
 /** Move every time, including WebVTT timestamps inside the text, through one function. */
-function retime(doc: Doc, map: (ms: number) => number, from = -Infinity): Doc {
-  const cues = cuesOf(doc).filter((c) => c.start >= from);
+function retime(doc: Doc, map: (ms: number) => number, from = 0): Doc {
+  const cues = cuesOf(doc).slice(from);
   if (cues.length === 0) return doc;
   let lowest = Infinity;
   let highest = -Infinity;
@@ -177,9 +180,11 @@ function stamp(ms: number): string {
   return `${p(Math.floor(n / 3600000))}:${p(Math.floor(n / 60000) % 60)}:${p(Math.floor(n / 1000) % 60)}.${p(n % 1000, 3)}`;
 }
 
-/** Shift all captions, or those starting at `from` or later. */
-export const shift = (doc: Doc, by: number, from?: number): Doc =>
-  by === 0 ? doc : retime(doc, (ms) => ms + by, from);
+/** Shift all captions, or the one with `uid` and those below it in the file. */
+export function shift(doc: Doc, by: number, uid?: number): Doc {
+  const from = uid === undefined ? 0 : cuesOf(doc).indexOf(find(doc, uid));
+  return by === 0 ? doc : retime(doc, (ms) => ms + by, from);
+}
 
 /** Stretch linearly so that time a1 lands on a2 and b1 lands on b2. */
 export function correctDrift(doc: Doc, a1: number, a2: number, b1: number, b2: number): Doc {

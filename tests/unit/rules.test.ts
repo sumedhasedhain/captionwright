@@ -319,3 +319,32 @@ it('checks and fixes 5,000 captions quickly', () => {
   expect(performance.now() - t0).toBeLessThan(3000);
   expect(fixed.changes).toHaveLength(5000);
 });
+
+it.each([
+  ['open tags', '<'.repeat(2e6)],
+  ['open voice tags', '<v '.repeat(7e5)],
+  ['open brackets', '[('.repeat(1e6)],
+  ['open overrides', '{\\'.repeat(1e6)],
+  ['blank lines', 'a' + '\n'.repeat(2e6) + 'b'],
+  ['spaces', 'a' + ' '.repeat(2e6) + 'b'],
+  ['digits', '1:1'.repeat(7e5)],
+  ['arrows', '--> '.repeat(5e5)],
+  ['short lines', 'a\n'.repeat(1e6)],
+  ['one long word', 'é'.repeat(2e6)],
+])('a hostile file cannot hang or crash it: %s', (_, text) => {
+  const t0 = performance.now();
+  for (const [name, head] of [
+    ['x.srt', '1\n00:00:01,000 --> 00:00:02,000\n'],
+    ['x.vtt', 'WEBVTT\n\n00:01.000 --> 00:02.000\n'],
+  ] as const) {
+    const filler = Array.from(
+      { length: 20 },
+      (_, i) => `\n\n00:00:1${i % 10}.000 --> 00:01:00.000\nx`,
+    );
+    const source = head + text + filler.join('');
+    const doc = parse(source, name);
+    expect(serialize(applyFixes(doc, netflix).doc).length).toBeGreaterThan(100);
+    expect(serialize(doc)).toBe(source);
+  }
+  expect(performance.now() - t0).toBeLessThan(10_000);
+});

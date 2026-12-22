@@ -11,6 +11,7 @@ Version 0.1.0. An honest assessment, not a sales sheet.
 - Round trips: 3,000 generated files, assembled from awkward fragments, are written back byte for byte (or refused, when they hold no captions) in every test run.
 - Fixes: 1,500 generated documents per run confirm that fixes are idempotent, add no overlap, add no net errors, and never change a word or an in time.
 - Limits: each Netflix and DCMP figure, and each BBC figure, is tested exactly at and just past its value.
+- Hostile input: files with megabytes of unclosed tags, brackets, blank lines and the like are read, checked and fixed within seconds. An early version hung on these.
 - The interface is driven in Chrome: keyboard, dragging, undo, dialogs, error messages, a 390 px screen, and axe accessibility checks.
 - With 5,000 captions, a text edit reached the next painted frame in 17 ms (median, one Windows 11 desktop, a 60 Hz display, so the display was the limit).
 
@@ -26,5 +27,6 @@ Version 0.1.0. An honest assessment, not a sales sheet.
 
 - The BBC preset rests on secondary sources. See [rules.md](rules.md).
 - Work is not saved automatically. The browser warns before you close a tab with unsaved changes.
+- One caption holding megabytes of text is handled by the core but has not been tried in the editor.
 - Undo keeps the last 500 steps.
 - In WebVTT, a bare `<` in text hides what follows it in browsers. The editor shows it as typed and does not warn.

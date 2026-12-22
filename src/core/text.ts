@@ -16,9 +16,10 @@ const ENTITIES: Record<string, string> = {
   '&lrm;': '\u200E',
   '&rlm;': '\u200F',
 };
-const VTT_TOKEN = /<[^>]*>|&(?:amp|lt|gt|nbsp|lrm|rlm);/g;
+// Tags stop at the next opening character, which keeps matching linear on hostile input.
+const VTT_TOKEN = /<[^<>]*>|&(?:amp|lt|gt|nbsp|lrm|rlm);/g;
 // SRT has no specification. Only the tags players commonly honour count as markup.
-const SRT_TOKEN = /<\/?(?:i|b|u|s)>|<font\b[^>]*>|<\/font>|\{\\[^}]*\}/gi;
+const SRT_TOKEN = /<\/?(?:i|b|u|s)>|<font\b[^<>]*>|<\/font>|\{\\[^{}]*\}/gi;
 
 export function tokenize(text: string, format: Format): Token[] {
   const out: Token[] = [];

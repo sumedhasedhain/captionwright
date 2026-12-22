@@ -266,6 +266,51 @@ test('says what is wrong with files it cannot open, and keeps the current one', 
   expect(await saved(page)).toMatch(/^WEBVTT\n\n.*-->.*\nFirst\n\n$/);
 });
 
+test('a dropped file opens, F8 finds problems, and brackets set times at the playhead', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const data = await page.evaluateHandle(
+    (body) => {
+      const d = new DataTransfer();
+      d.items.add(new File([body], 'talk.srt'));
+      return d;
+    },
+    SRT.replace('00:00:10,000', '00:00:08,100'),
+  );
+  await page.dispatchEvent('.app', 'drop', { dataTransfer: data });
+  await expect(rows(page)).toHaveCount(3);
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press('F8');
+  await expect(selected(page)).toContainText('The end');
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: '+2 s' }).click();
+  await list(page).press(']');
+  await expect(page.locator('.message')).toHaveText('');
+  await expect(field(page, 'Out')).toHaveValue('00:00:03,000');
+  await page.getByRole('button', { name: '+2 s' }).click();
+  await list(page).press('[');
+  await expect(page.locator('.message')).toContainText('after the out time');
+  await list(page).press(']');
+  await expect(field(page, 'Out')).toHaveValue('00:00:05,000');
+});
+
+test('warns before unsaved work is lost, and not otherwise', async ({ page }) => {
+  await openText(page, 'talk.srt', SRT);
+  const asked: string[] = [];
+  page.on('dialog', (d) => {
+    asked.push(d.type());
+    void d.accept();
+  });
+  await text(page).fill('Changed');
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+  await page.locator('#open-captions').setInputFiles(file('talk.srt', SRT));
+  await expect(rows(page)).toHaveCount(3);
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+});
+
 test('5,000 captions stay responsive', async ({ page }) => {
   const stamp = (s: number) => new Date(s * 1000).toISOString().slice(11, 19);
   const big = Array.from(

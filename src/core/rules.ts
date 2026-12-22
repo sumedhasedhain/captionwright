@@ -81,7 +81,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 100 ? 3 : 2)} s`;
 
 function isOrphaned(m: Metrics, text: string, format: Format): boolean {
   if (m.lines.length < 2 || m.words < 4 || hasFixedLines(text, format)) return false;
-  const longest = Math.max(...m.lengths);
+  const longest = m.lengths.reduce((a, b) => Math.max(a, b), 0);
   return m.lines.some((l, i) => {
     const t = l.trim();
     return t !== '' && !/[\s:\])]/.test(t) && m.lengths[i]! <= 10 && longest >= m.lengths[i]! * 2.5;
@@ -249,7 +249,7 @@ function inspect(
   }
 
   const lineCount = m.lines.filter((l) => l.trim() !== '').length;
-  const longest = Math.max(...m.lengths);
+  const longest = m.lengths.reduce((a, b) => Math.max(a, b), 0);
   if (p.maxLineChars !== null && longest > p.maxLineChars)
     add(
       'line-length',
@@ -385,8 +385,9 @@ export function check(doc: Doc, profile: Profile): Issue[] {
 }
 
 // Heuristics for the whole-file hints above.
-const SPEAKER = /<v[ .][^>]*>|^\s*(?:[-–—]|>>)\s*\S|^\s*[[(]?\p{Lu}[\p{L}\d .'-]{0,24}[\])]?:/mu;
-const SOUND = /\[[^\]]+\]|\([^)]+\)|[♪♫]/;
+const SPEAKER =
+  /<v[ .][^<>]*>|^[ \t]*(?:[-–—]|>>)[ \t]*\S|^[ \t]*[[(]?\p{Lu}[\p{L}\d .'-]{0,24}[\])]?:/mu;
+const SOUND = /\[[^[\]]+\]|\([^()]+\)|[♪♫]/;
 
 function numbered(cues: readonly Cue[]): boolean {
   return cues.every((c, i) => {

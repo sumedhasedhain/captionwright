@@ -103,6 +103,15 @@ export function Editor({
         <h2>
           Caption {index + 1} <span class="dim">of {total}</span>
         </h2>
+        {fixable > 0 && (
+          <button
+            class="strong"
+            onClick={() => fix(cue.uid)}
+            title="Apply the safe fixes to this caption (F)"
+          >
+            Fix this caption
+          </button>
+        )}
         <div class="tools">
           <button onClick={add} title="Add a caption at the playhead (N)">
             Add
@@ -158,15 +167,6 @@ export function Editor({
           <strong class={load > 1 ? 'over' : ''}>{speedLabel(cue, format, profile)}</strong>
           <span class="dim">limit {profile.maxCps ?? profile.maxWpm ?? 'off'}</span>
         </div>
-        {fixable > 0 && (
-          <button
-            class="strong"
-            onClick={() => fix(cue.uid)}
-            title="Apply the safe fixes to this caption (F)"
-          >
-            Fix this caption
-          </button>
-        )}
       </div>
 
       {issues.length > 0 ? (
@@ -217,7 +217,7 @@ function TextBox({
   const value = safePayload(draft, format) === cue.text ? draft : cue.text;
   const lines = value.split('\n');
   const { lengths } = cueMetrics(cue, format);
-  const widest = Math.max(limit ?? 0, ...lines.map((l) => l.length)) + 2;
+  const widest = lines.reduce((n, l) => Math.max(n, l.length), limit ?? 0) + 2;
   return (
     <div class="text">
       <label for="caption-text">Text</label>

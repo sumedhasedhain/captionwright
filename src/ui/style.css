@@ -72,15 +72,6 @@ input[type='number'] {
   padding: 3px 10px;
 }
 
-.point {
-  display: grid;
-  grid-template-columns: 160px 120px minmax(120px, 1fr) auto;
-  gap: 8px;
-  align-items: end;
-}
-.point input[type='text'] {
-  width: 100%;
-}
 button {
   cursor: pointer;
   white-space: nowrap;
@@ -485,6 +476,9 @@ button.link {
 .editor-head .dim {
   font-weight: 400;
 }
+.editor-head .strong {
+  margin-left: auto;
+}
 .tools {
   display: flex;
   gap: 6px;
@@ -585,10 +579,6 @@ button.link {
 .field .bad {
   display: block;
   font-size: 12px;
-}
-.times .strong {
-  margin-left: auto;
-  align-self: end;
 }
 .speed strong {
   font-size: 18px;

@@ -149,7 +149,7 @@ export function TimingDialog({
             [b, setB, 'Second'],
           ] as const
         ).map(([p, setP, name]) => (
-          <div class="row" key={name}>
+          <div class="point" key={name}>
             <label class="field">
               <span class="label">{name} caption number</span>
               <input

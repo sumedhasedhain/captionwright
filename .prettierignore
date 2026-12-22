@@ -1,0 +1,8 @@
+dist
+dist-cli
+test-results
+playwright-report
+package-lock.json
+examples
+docs/evidence
+LICENSE
